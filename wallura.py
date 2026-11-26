@@ -341,12 +341,21 @@ def load_config():
     return cfg
 
 
+SYNC_NOTIFY = None  # wird von der App gesetzt, solange ein Wallura-Konto angemeldet ist
+
+
 def save_config(cfg):
     try:
         _write_json(CONFIG_FILE, cfg)
-        return True
     except Exception:
         return False
+    notify = SYNC_NOTIFY
+    if notify is not None:
+        try:
+            notify()
+        except Exception:
+            pass
+    return True
 
 
 # ----------------------------------------------------------------------------- Konten
@@ -602,7 +611,7 @@ def _trust_contexts():
     return contexts
 
 
-def _cloud_open(req, timeout, allow_unverified=False):
+def _cloud_open(req, timeout, allow_unverified=False, raw=False):
     """Anfrage an die Kontenliste – mit mehreren Versuchen, damit ein kaputter
     Zertifikatsspeicher oder ein Proxy den Abruf nicht dauerhaft blockiert.
 
@@ -617,8 +626,13 @@ def _cloud_open(req, timeout, allow_unverified=False):
                 handlers.append(urllib.request.ProxyHandler({}))
             opener = urllib.request.build_opener(*handlers)
             try:
-                with opener.open(req, timeout=timeout) as r:
-                    return r.read()
+                response = opener.open(req, timeout=timeout)
+                if raw:
+                    return response
+                try:
+                    return response.read()
+                finally:
+                    response.close()
             except urllib.error.HTTPError:
                 raise  # der Server hat geantwortet, TLS war also in Ordnung
             except Exception as e:
@@ -637,14 +651,19 @@ def _cloud_open(req, timeout, allow_unverified=False):
         ctx.verify_mode = ssl.CERT_NONE
         opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ctx),
                                              urllib.request.ProxyHandler({}))
-        with opener.open(req, timeout=timeout) as r:
-            return r.read()
+        response = opener.open(req, timeout=timeout)
+        if raw:
+            return response
+        try:
+            return response.read()
+        finally:
+            response.close()
     if errors:
         raise errors[-1][1]
     raise OSError("Kein HTTPS-Zugriff möglich")
 
 
-def _cloud_json(path, payload=None, token="", timeout=10):
+def _cloud_json(path, payload=None, token="", timeout=10, method=None):
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     headers = dict(UA)
     if data is not None:
@@ -652,7 +671,7 @@ def _cloud_json(path, payload=None, token="", timeout=10):
     if token:
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(CLOUD_URL.rstrip("/") + path, data=data, headers=headers,
-                                 method="POST" if data is not None else "GET")
+                                 method=method or ("POST" if data is not None else "GET"))
     # Nur unkritische Anfragen (ohne Token und ohne Token im Body) dürfen im Notfall
     # ohne Zertifikatsprüfung laufen – der Administrator-Token nie.
     unverified = not token and data is None
@@ -689,6 +708,237 @@ def claim_cloud(token):
         return False, f"Server-Fehler {e.code}."
     except Exception as e:
         return False, cloud_error_text(e, "Server nicht erreichbar")
+
+
+# ----------------------------------------------------------------------------- Wallura-Konto
+# Ein Konto gilt auf jedem PC: Anmeldung, Bibliothek und eigene Videodateien liegen
+# auf dem Server. So nimmt man seine Wallpaper mit, wenn man sich woanders anmeldet.
+CLOUD_SESSION_FILE = DATA_DIR / "cloud_session.json"
+CLOUD_MAX_FILE = 90 * 1024 * 1024
+CLOUD_ERRORS = {
+    "invalid_name": "Name: 2–32 Zeichen, nur Buchstaben, Zahlen, Punkt, _ und -",
+    "weak_password": "Das Passwort braucht mindestens 6 Zeichen.",
+    "name_taken": "Diesen Namen gibt es schon – bitte anmelden.",
+    "bad_credentials": "Name oder Passwort ist falsch.",
+    "unauthorized": "Die Anmeldung ist abgelaufen – bitte neu anmelden.",
+    "file_too_large": "Die Datei ist zu groß für den Abgleich (höchstens 90 MB).",
+    "quota": "Der Speicher deines Kontos ist voll (400 MB).",
+    "library_too_large": "Die Bibliothek ist zu groß für den Abgleich.",
+    "storage_unavailable": "Der Datei-Speicher ist auf dem Server noch nicht eingerichtet.",
+    "server_error": "Der Server hatte einen Fehler – bitte später erneut versuchen.",
+}
+
+
+def _cloud_error_text(exc):
+    """Server-Fehlercode in einen verständlichen Satz übersetzen."""
+    if isinstance(exc, urllib.error.HTTPError):
+        try:
+            code = (json.loads(exc.read().decode("utf-8") or "{}").get("error") or "")
+        except Exception:
+            code = ""
+        return CLOUD_ERRORS.get(code, f"Server-Fehler {exc.code}.")
+    return cloud_error_text(exc, "Server nicht erreichbar")
+
+
+def cloud_auth(kind, name, pw):
+    """-> (ok, data, Fehlertext). kind ist „register“ oder „login“."""
+    try:
+        res = _cloud_json(f"/api/auth/{kind}", {"name": str(name).strip(), "password": str(pw)}, timeout=30)
+        if not res.get("token"):
+            return False, {}, "Der Server hat keine Sitzung zurückgegeben."
+        return True, res, ""
+    except Exception as e:
+        return False, {}, _cloud_error_text(e)
+
+
+def cloud_me(token):
+    return _cloud_json("/api/auth/me", token=token, timeout=20).get("user") or {}
+
+
+def cloud_logout(token):
+    if token:
+        _cloud_json("/api/auth/logout", {}, token=token, timeout=15)
+
+
+def cloud_change_password(token, old, new):
+    return _cloud_json("/api/auth/password", {"old": old, "new": new}, token=token, timeout=30)
+
+
+def fetch_cloud_library(token):
+    return _cloud_json("/api/library", token=token, timeout=45)
+
+
+def push_cloud_library(token, items):
+    return _cloud_json("/api/library", {"items": items}, token=token, timeout=60, method="PUT")
+
+
+def upload_cloud_file(token, file_id, path, name):
+    """Videodatei in die Ablage des Kontos legen (höchstens 90 MB)."""
+    path = Path(path)
+    size = path.stat().st_size
+    if size > CLOUD_MAX_FILE:
+        raise OSError("file_too_large")
+    headers = dict(UA)
+    headers.update({"Authorization": f"Bearer {token}", "Content-Type": "application/octet-stream",
+                    "X-File-Name": urllib.parse.quote(str(name)[:120]), "Content-Length": str(size)})
+    last = None
+    for _ in range(2):  # zweiter Versuch öffnet die Datei neu (der Body ist sonst verbraucht)
+        with open(path, "rb") as fh:
+            req = urllib.request.Request(f"{CLOUD_URL.rstrip('/')}/api/files/{file_id}", data=fh,
+                                         headers=headers, method="PUT")
+            try:
+                raw = _cloud_open(req, 900, allow_unverified=False)
+                return json.loads(raw.decode("utf-8") or "{}")
+            except urllib.error.HTTPError:
+                raise
+            except Exception as e:
+                last = e
+    raise last
+
+
+def download_cloud_file(token, file_id, dest):
+    """Wallpaper-Datei aus dem Konto herunterladen (erst .part, dann umbenennen)."""
+    headers = dict(UA)
+    headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(f"{CLOUD_URL.rstrip('/')}/api/files/{file_id}", headers=headers)
+    response = _cloud_open(req, 900, allow_unverified=False, raw=True)
+    dest = Path(dest)
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    try:
+        with open(tmp, "wb") as fh:
+            shutil.copyfileobj(response, fh, 1 << 16)
+        tmp.replace(dest)
+    finally:
+        response.close()
+        tmp.unlink(missing_ok=True)
+
+
+def load_cloud_session():
+    """Gemerkte Wallura-Konto-Anmeldung dieses PCs."""
+    try:
+        data = json.loads(CLOUD_SESSION_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    token = data.get("token")
+    if not isinstance(token, str) or len(token) < 32:
+        return None
+    return {"token": token, "name": str(data.get("name") or "")}
+
+
+def save_cloud_session(token, name):
+    try:
+        _write_json(CLOUD_SESSION_FILE, {"token": token, "name": name})
+        return True
+    except Exception:
+        return False
+
+
+def clear_cloud_session():
+    try:
+        CLOUD_SESSION_FILE.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def cloud_item_payload(item):
+    """Bibliothekseintrag für den Abgleich (nur das, was auf andere PCs darf)."""
+    out = {"id": str(item.get("id") or "")[:40],
+           "title": str(item.get("title") or "Wallpaper")[:200],
+           "src": str(item.get("src") or "")[:1024],
+           "kind": item.get("kind") if item.get("kind") in KIND_LABEL else "local",
+           "added": float(item.get("added") or 0),
+           "plays": max(0, int(item.get("plays") or 0)),
+           "fav": bool(item.get("fav")),
+           "device": _device_name()}
+    file = item.get("file")
+    if isinstance(file, dict) and file.get("id"):
+        out["file"] = {"id": str(file["id"])[:64], "name": str(file.get("name") or "")[:120],
+                       "size": max(0, int(file.get("size") or 0))}
+    if item.get("remote_only"):
+        out["remote_only"] = True
+    return out
+
+
+def cloud_sync_digest(items):
+    payload = [cloud_item_payload(i) for i in items]
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def cloud_merge_library(items, remote, lib_dir):
+    """Server-Bibliothek in die lokale einarbeiten.
+
+    -> (fehlende Downloads, geändert). Einträge mit eigener Videodatei, die es hier
+    noch nicht gibt, werden als Download zurückgegeben. Reine Datei-Einträge ohne
+    Cloud-Kopie bleiben sichtbar, sind aber nur auf dem anderen PC abspielbar.
+    """
+    local = {i.get("id"): i for i in items}
+    downloads = []
+    changed = False
+    for raw in remote if isinstance(remote, list) else []:
+        if not isinstance(raw, dict):
+            continue
+        rid = str(raw.get("id") or "")[:40]
+        if not rid:
+            continue
+        file = raw.get("file") if isinstance(raw.get("file"), dict) else None
+        if rid in local:
+            item = local[rid]
+            for key in ("title", "fav", "plays"):
+                if key in raw and item.get(key) != raw[key]:
+                    item[key] = raw[key]
+                    changed = True
+            if file and not item.get("file"):
+                item["file"] = file
+                changed = True
+            if item.pop("remote_only", False):
+                changed = True
+            continue
+        kind = raw.get("kind") if raw.get("kind") in KIND_LABEL else "local"
+        item = {"id": rid, "title": str(raw.get("title") or "Wallpaper"), "kind": kind,
+                "added": float(raw.get("added") or time.time()),
+                "plays": max(0, int(raw.get("plays") or 0))}
+        if raw.get("fav"):
+            item["fav"] = True
+        if kind != "local":
+            src = str(raw.get("src") or "")
+            if not src:
+                continue
+            item["src"] = src
+        elif file and file.get("id"):
+            suffix = Path(str(file.get("name") or "")).suffix or ".mp4"
+            dest = Path(lib_dir) / f"cloud-{rid}{suffix}"
+            item["src"] = str(dest)
+            item["file"] = file
+            if not dest.is_file():
+                item["pending"] = True
+                downloads.append(item)
+        else:
+            item["src"] = str(raw.get("src") or "")
+            item["remote_only"] = True
+        items.append(item)
+        changed = True
+    return downloads, changed
+
+
+def mirror_local_account(name, pw):
+    """Wallura-Konto auch in der lokalen Kontenliste führen (Rolle/Premium dieses PCs)."""
+    acc = load_accounts()
+    user = find_account(acc, name)
+    if user is None:
+        role = "admin" if str(name).lower() == ADMIN_NAME.lower() else "user"
+        ok, _err = create_account(acc, name, pw, role)
+        if not ok:
+            return find_account(load_accounts(), name)
+        return find_account(load_accounts(), name)
+    # Passwort-Hash an das Konto-Passwort angleichen, damit die Offline-Anmeldung passt.
+    try:
+        user["pw"] = _hash_password(pw)
+        save_accounts(acc)
+    except Exception:
+        pass
+    return user
 
 
 # ----------------------------------------------------------------------------- Tools & Helfer
@@ -1862,16 +2112,20 @@ def is_autostart():
 # ----------------------------------------------------------------------------- GUI
 # ----------------------------------------------------------------------------- Anmeldung
 class LoginDialog(ctk.CTkToplevel):
-    """Modaler Anmelde-/Einrichtungsdialog im laufenden Fenster.
-    .result = {"name", "role", "remember"} oder None (abgebrochen)."""
+    """Anmeldefenster für das Wallura-Konto (gilt auf jedem PC).
+
+    .result ist None (abgebrochen) oder ein dict:
+      Cloud: {"cloud": True, "token", "name", "password", "remember"}
+      Lokal: {"cloud": False, "name", "role", "premium", "remember"}
+    """
 
     def __init__(self, parent):
         super().__init__(parent)
         self.result = None
         self._done = False
-        self.acc = load_accounts()
-        self.setup_mode = not has_accounts(self.acc)  # noch kein Konto: das erste ist ein normaler Nutzer
-        self.title("Wallura – Konto einrichten" if self.setup_mode else "Wallura – Anmelden")
+        self._busy = False
+        self._mode = "login"
+        self._queue = queue.Queue()
         self.configure(fg_color=BG)
         self.resizable(False, False)
         self.protocol("WM_DELETE_WINDOW", self.cancel)
@@ -1879,6 +2133,7 @@ class LoginDialog(ctk.CTkToplevel):
             self.transient(parent)
         except Exception:
             pass
+        self.title("Wallura – Anmelden")
 
         box = ctk.CTkFrame(self, fg_color=SURFACE, corner_radius=22, border_width=1, border_color=BORDER)
         box.pack(fill="both", expand=True, padx=18, pady=18)
@@ -1892,40 +2147,53 @@ class LoginDialog(ctk.CTkToplevel):
             pass
         ctk.CTkLabel(head, text="Wallura", font=ui_font(20, "bold"), text_color=TEXT).pack(side="left")
 
-        ctk.CTkLabel(box, text="Willkommen bei Wallura" if self.setup_mode else "Anmelden",
-                     font=ui_font(19, "bold"), text_color=TEXT, anchor="w").pack(fill="x", padx=26, pady=(10, 2))
-        ctk.CTkLabel(box, text=(f"Das Konto ist ein normaler Nutzer. Administratorrechte hat nur das "
-                               f"Besitzerkonto „{ADMIN_NAME}“ (bzw. wer von ihm zum Administrator gemacht wird)."
-                               if self.setup_mode else "Bitte mit Name und Passwort anmelden. Wallpaper und "
-                               "Bibliothek bleiben beim Anmelden erhalten."),
-                     font=ui_font(11), text_color=MUTED, anchor="w", justify="left",
-                     wraplength=340).pack(fill="x", padx=24, pady=(0, 4))
+        self.seg = ctk.CTkSegmentedButton(box, values=["Anmelden", "Neu registrieren"],
+                                          command=self._set_tab, fg_color=SURFACE2,
+                                          selected_color=ACCENT_DIM, selected_hover_color=ACCENT_DIM,
+                                          unselected_color=SURFACE2, unselected_hover_color=SURFACE3,
+                                          text_color=TEXT, font=ui_font(12), height=34, corner_radius=9)
+        self.seg.set("Anmelden")
+        self.seg.pack(fill="x", padx=24, pady=(12, 4))
 
-        self.e_name = self._entry(box, "Benutzername", placeholder="z. B. Admin")
+        self.hint = ctk.CTkLabel(box, text="", font=ui_font(11), text_color=MUTED, anchor="w",
+                                 justify="left", wraplength=340)
+        self.hint.pack(fill="x", padx=24, pady=(2, 0))
+
+        self.e_name = self._entry(box, "Benutzername", placeholder="z. B. MorreTv")
         self.e_pw = self._entry(box, "Passwort", show="•")
-        self.e_pw2 = self._entry(box, "Passwort wiederholen", show="•") if self.setup_mode else None
+        self._pw2_box = ctk.CTkFrame(box, fg_color="transparent")
+        self._pw2_box.pack(fill="x")
+        self.e_pw2 = self._entry(self._pw2_box, "Passwort wiederholen", show="•")
 
         self.err = ctk.CTkLabel(box, text="", font=ui_font(11), text_color=STATUS_ERR, anchor="w",
                                 justify="left", wraplength=340)
         self.err.pack(fill="x", padx=24, pady=(8, 0))
 
         self.remember_var = ctk.BooleanVar(value=True)
-        if not self.setup_mode:
-            ctk.CTkCheckBox(box, text="Angemeldet bleiben (beim nächsten Start nicht erneut anmelden)",
-                            variable=self.remember_var, font=ui_font(11), text_color=MUTED,
-                            fg_color=ACCENT, hover_color=ACCENT_HOVER, border_color=BORDER,
-                            checkbox_width=18, checkbox_height=18).pack(fill="x", padx=24, pady=(10, 0))
-        ctk.CTkButton(box, text="Konto erstellen" if self.setup_mode else "Anmelden", height=40,
-                      corner_radius=BTN_RADIUS, fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                      text_color=ON_ACCENT, font=ui_font(13, "bold"),
-                      command=self.submit).pack(fill="x", padx=26, pady=(14, 6))
-        ctk.CTkButton(box, text="Abbrechen", height=34, corner_radius=BTN_RADIUS, fg_color="transparent",
+        self.remember_box = ctk.CTkCheckBox(box, text="Angemeldet bleiben (auch nach einem Neustart)",
+                                            variable=self.remember_var, font=ui_font(11),
+                                            text_color=MUTED, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                                            border_color=BORDER, checkbox_width=18, checkbox_height=18)
+        self.remember_box.pack(fill="x", padx=24, pady=(8, 0))
+
+        self.primary = ctk.CTkButton(box, text="Anmelden", height=40, corner_radius=BTN_RADIUS,
+                                     fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=ON_ACCENT,
+                                     font=ui_font(13, "bold"), command=self.submit)
+        self.primary.pack(fill="x", padx=26, pady=(14, 6))
+        self.local_btn = ctk.CTkButton(box, text="Nur auf diesem PC anmelden", height=32,
+                                       corner_radius=BTN_RADIUS, fg_color="transparent",
+                                       hover_color=SURFACE2, text_color=MUTED, font=ui_font(11),
+                                       command=self.toggle_local)
+        self.local_btn.pack(fill="x", padx=26)
+        ctk.CTkButton(box, text="Abbrechen", height=32, corner_radius=BTN_RADIUS, fg_color="transparent",
                       hover_color=SURFACE2, text_color=MUTED, font=ui_font(12),
-                      command=self.cancel).pack(fill="x", padx=26, pady=(0, 20))
+                      command=self.cancel).pack(fill="x", padx=26, pady=(0, 16))
 
         self.bind("<Return>", lambda e: self.submit())
         self.bind("<Escape>", lambda e: self.cancel())
+        self._set_tab("Anmelden")
         self._center(parent)
+        self.after(90, self._poll)
         self.after(120, self._activate)
 
     def _entry(self, parent, label, show="", placeholder=""):
@@ -1937,39 +2205,147 @@ class LoginDialog(ctk.CTkToplevel):
         e.pack(fill="x", padx=26)
         return e
 
+    # -- Modus
+    def _set_tab(self, label):
+        if self._busy:
+            return
+        self._mode = "register" if str(label).startswith("Neu") else "login"
+        try:
+            self.seg.set("Neu registrieren" if self._mode == "register" else "Anmelden")
+        except Exception:
+            pass
+        if self._mode == "register":
+            self._show_pw2(True)
+            self.hint.configure(text="Neu hier? Name und Passwort wählen – das Konto gilt dann auf jedem PC, "
+                                     "samt Bibliothek und Wallpapern.")
+        else:
+            self._show_pw2(False)
+            self.hint.configure(text="Mit deinem Wallura-Konto anmelden. Bibliothek, Favoriten und eigene "
+                                     "Wallpaper erscheinen dann auch auf diesem PC.")
+        self.primary.configure(text=self._primary_text())
+        self.local_btn.configure(text="Nur auf diesem PC anmelden")
+        self.err.configure(text="")
+
+    def toggle_local(self):
+        if self._busy:
+            return
+        if self._mode == "local":
+            try:
+                self.seg.configure(state="normal")
+            except Exception:
+                pass
+            self._set_tab("Anmelden")
+            return
+        self._mode = "local"
+        try:
+            self.seg.configure(state="disabled")
+        except Exception:
+            pass
+        self.hint.configure(text="Anmeldung nur auf diesem PC – ohne Abgleich mit anderen PCs.")
+        self.primary.configure(text="Auf diesem PC anmelden")
+        self.local_btn.configure(text="Zurück zum Wallura-Konto")
+        self.err.configure(text="")
+        self._show_pw2(not has_accounts())
+
+    def _show_pw2(self, show):
+        if show:
+            self._pw2_box.pack(fill="x", before=self.err)
+        else:
+            self._pw2_box.pack_forget()
+        # Fenster an die neue Höhe anpassen (Registrieren braucht ein Feld mehr).
+        try:
+            self.update_idletasks()
+            self.geometry(f"{max(420, self.winfo_reqwidth())}x{self.winfo_reqheight()}"
+                          f"+{self.winfo_x()}+{self.winfo_y()}")
+        except Exception:
+            pass
+
+    def _primary_text(self):
+        return "Konto erstellen" if self._mode == "register" else "Anmelden"
+
+    # -- Absenden
     def submit(self):
-        if self._done:
+        if self._done or self._busy:
             return
         name, pw = self.e_name.get().strip(), self.e_pw.get()
         if not name or not pw:
             self.err.configure(text="Bitte Name und Passwort eingeben.")
             return
-        if self.setup_mode:
+        if self._mode == "local":
+            self._submit_local(name, pw)
+            return
+        if self._mode == "register":
+            if len(pw) < 6:
+                self.err.configure(text="Das Passwort braucht mindestens 6 Zeichen.")
+                return
             if pw != self.e_pw2.get():
                 self.err.configure(text="Die Passwörter sind nicht gleich.")
                 return
-            role = "admin" if name.lower() == ADMIN_NAME.lower() else "user"
-            ok, err = create_account(self.acc, name, pw, role)
-            if not ok:
-                self.err.configure(text=err)
-                return
-            user = find_account(self.acc, name)
-            self._finish({"name": user.get("name", name), "role": user.get("role", role),
-                          "premium": bool(user.get("premium")), "remember": True})
-        else:
-            user = authenticate(self.acc, name, pw)
+        self.err.configure(text="")
+        self._busy = True
+        self.primary.configure(state="disabled", text="Melde an …")
+        kind = "register" if self._mode == "register" else "login"
+        threading.Thread(target=self._auth_worker, args=(kind, name, pw), daemon=True).start()
+
+    def _auth_worker(self, kind, name, pw):
+        ok, data, err = cloud_auth(kind, name, pw)
+        self._queue.put((ok, data, err, name, pw))
+
+    def _submit_local(self, name, pw):
+        acc = load_accounts()
+        if has_accounts(acc):
+            user = authenticate(acc, name, pw)
             if not user:
-                self.err.configure(text="Name oder Passwort ist falsch.")
+                self.err.configure(text="Name oder Passwort ist falsch (nur dieser PC).")
                 return
-            # Passwort-Hash bewusst nicht in die Sitzung übernehmen
-            self._finish({"name": user.get("name", name), "role": user.get("role", "user"),
-                          "premium": bool(user.get("premium")),
+            self._finish({"cloud": False, "name": user.get("name", name),
+                          "role": user.get("role", "user"), "premium": bool(user.get("premium")),
                           "remember": bool(self.remember_var.get())})
+            return
+        if len(pw) < MIN_PW_LEN:
+            self.err.configure(text=f"Das Passwort braucht mindestens {MIN_PW_LEN} Zeichen.")
+            return
+        if pw != self.e_pw2.get():
+            self.err.configure(text="Die Passwörter sind nicht gleich.")
+            return
+        role = "admin" if name.lower() == ADMIN_NAME.lower() else "user"
+        ok, err = create_account(acc, name, pw, role)
+        if not ok:
+            self.err.configure(text=err)
+            return
+        user = find_account(load_accounts(), name)
+        self._finish({"cloud": False, "name": user.get("name", name),
+                      "role": user.get("role", role), "premium": bool(user.get("premium")),
+                      "remember": True})
+
+    def _poll(self):
+        try:
+            ok, data, err, name, pw = self._queue.get_nowait()
+        except queue.Empty:
+            if not self._done:
+                self.after(120, self._poll)
+            return
+        if self._done:
+            return
+        self._busy = False
+        self.primary.configure(state="normal", text=self._primary_text())
+        if not ok:
+            self.err.configure(text=err or "Anmeldung fehlgeschlagen.")
+            self.after(120, self._poll)
+            return
+        user = data.get("user") or {}
+        self._finish({"cloud": True, "token": data.get("token", ""),
+                      "name": user.get("name", name), "role": user.get("role", "user"),
+                      "premium": bool(user.get("premium")), "password": pw,
+                      "remember": bool(self.remember_var.get())})
 
     def _finish(self, session):
         self._done = True
         self.result = session
-        report_account_async(session.get("name", ""))
+        try:
+            report_account_async(session.get("name", ""))
+        except Exception:
+            pass
         self._release()
         self.destroy()
 
@@ -2325,6 +2701,13 @@ class App(ctk.CTk):
         self.guest = session is None  # ohne Anmeldung starten – Anmelden geht jederzeit über den Button
         self._login_open = False
         self.acc = load_accounts()
+        self.cloud_token = ""
+        self.cloud = False
+        self._sync_lock = threading.Lock()
+        self._sync_job = None
+        self._sync_hash = ""
+        self._syncing = False
+        self._sync_lbl = None
         if not self.guest:  # dieses Konto in der zentralen Kontenliste aktualisieren
             report_account_async(self.user.get("name", GAST))
         self.tools_desc = None
@@ -2367,6 +2750,7 @@ class App(ctk.CTk):
             save_config(self.cfg)
 
         self._build_ui()
+        self._cloud_resume_start()
         self.refresh_library()
         self._update_tools_banner()
         try:
@@ -2728,23 +3112,33 @@ class App(ctk.CTk):
         ctk.CTkLabel(inner, text="Alles, was Wallura auf diesem PC tut – ohne Umwege.",
                      font=self._font(12), text_color=MUTED, anchor="w").pack(fill="x", pady=(2, 16))
 
-        acc_box = self._section(inner, "Konto", "Anmeldung, Rolle und Passwort auf diesem PC.")
+        self._sync_lbl = None
+        acc_box = self._section(inner, "Konto", "Wallura-Konto, Abgleich und Passwort.")
         if self.guest:
             row = self._row(acc_box, "Nicht angemeldet",
-                            "Wallura läuft ohne Anmeldung. System, Tools und Updates sind frei nutzbar. "
-                            "Anmelden für die Benutzerverwaltung und dauerhaftes Angemeldetbleiben – "
-                            "Bibliothek und laufende Wallpaper bleiben dabei erhalten.")
+                            "Wallura läuft ohne Anmeldung. Mit einem Wallura-Konto nimmst du Bibliothek und "
+                            "Wallpaper mit – auf jeden PC, an dem du dich anmeldest. Neu hier? Im Anmeldefenster "
+                            "auf „Neu registrieren“ tippen.")
             self._btn(row, "Anmelden", self.login, "primary", width=130, height=32,
                       font=self._font(12)).grid(row=0, column=1, sticky="e", padx=(16, 0))
         else:
-            row = self._row(acc_box, f"{self.user.get('name', GAST)}  ·  "
-                                     f"{ROLES.get(self.user.get('role'), 'Nutzer')}",
-                            "Angemeldet auf diesem PC – Bibliothek und Wallpaper laufen weiter.")
+            art = "Wallura-Konto" if self.cloud else "nur dieser PC"
+            row = self._row(acc_box, f"{self.user.get('name', GAST)}  ·  {art}",
+                            "Angemeldet – Bibliothek und Wallpaper laufen weiter.")
             self._btn(row, "Abmelden", self.logout, "secondary", width=130, height=32,
                       font=self._font(12)).grid(row=0, column=1, sticky="e", padx=(16, 0))
-            row = self._row(acc_box, "Passwort ändern", "Für das eigene Konto (aktuelles Passwort nötig).")
+            row = self._row(acc_box, "Passwort ändern", "Für dein Konto (aktuelles Passwort nötig).")
             self._btn(row, "Ändern", self.change_password, "secondary", width=130, height=32,
                       font=self._font(12)).grid(row=0, column=1, sticky="e", padx=(16, 0))
+        if self.cloud:
+            row = self._row(acc_box, "Wallpaper-Abgleich",
+                            "Bibliothek, Favoriten und eigene Videos liegen in deinem Konto und erscheinen "
+                            "auf jedem PC, an dem du dich anmeldest (Dateien bis 90 MB).")
+            self._btn(row, "Jetzt abgleichen", self.sync_now, "primary", width=150, height=32,
+                      font=self._font(12)).grid(row=0, column=1, sticky="e", padx=(16, 0))
+            self._sync_lbl = ctk.CTkLabel(acc_box, text="Abgleich: bereit", font=self._font(11),
+                                          text_color=MUTED, anchor="w")
+            self._sync_lbl.pack(fill="x", padx=18, pady=(2, 6))
         if not self.is_admin:
             ctk.CTkLabel(acc_box, text="System, Tools und Updates sind ohne Konto nutzbar – die "
                                       "Benutzerverwaltung braucht ein Administratorkonto.",
@@ -3279,7 +3673,7 @@ class App(ctk.CTk):
 
     def _playlist(self):
         """Wallpaper für den automatischen Wechsel (optional nur Favoriten)."""
-        items = self._visible_items()
+        items = [i for i in self._visible_items() if self._item_ready(i)]
         if self.cfg.get("fav_playlist"):
             favs = [i for i in items if i.get("fav")]
             if favs:
@@ -3633,9 +4027,48 @@ class App(ctk.CTk):
         self.refresh_library()
 
     # -- Wallpaper steuern
+    def _item_ready(self, item):
+        """Ist dieses Wallpaper auf dem PC abspielbar? (Cloud-Dateien ggf. erst laden.)"""
+        if item.get("id") == DESK_ID:
+            return True  # eigener Desktop wird auf diesem PC erzeugt
+        if item.get("kind") != "local":
+            return True
+        try:
+            return Path(str(item.get("src") or "")).is_file()
+        except OSError:
+            return False
+
+    def _fetch_item(self, item):
+        """Fehlende Wallpaper-Datei aus dem Konto nachladen und danach starten."""
+        file = item.get("file") if isinstance(item.get("file"), dict) else {}
+        title = shorten(item.get("title", ""), 40)
+        if not self.cloud_token or not file.get("id"):
+            where = item.get("device") or "einem anderen PC"
+            self.set_status(f"„{title}“ liegt noch auf {where} und wurde nicht mit übertragen. "
+                            "Melde dich mit deinem Wallura-Konto an, um es hierher zu laden.", True)
+            return
+        self.set_status(f"Lade „{title}“ aus deinem Konto …")
+
+        def work():
+            try:
+                download_cloud_file(self.cloud_token, file["id"], Path(item["src"]))
+                item.pop("pending", None)
+                save_config(self.cfg)
+                make_local_thumb(item["id"], item["src"])
+                self.ui(self.refresh_library)
+                self.ui(lambda: self.apply(item))
+            except Exception as e:
+                msg = cloud_error_text(e, "Download fehlgeschlagen")
+                self.ui(lambda: self.set_status(msg, True))
+
+        threading.Thread(target=work, daemon=True).start()
+
     def apply(self, item):
         if item.get("id") == DESK_ID and not self.is_premium:
             self._require_premium()
+            return
+        if not self._item_ready(item):
+            self._fetch_item(item)
             return
         self.set_status(f"Starte „{shorten(item['title'], 40)}“ …")
         threading.Thread(target=self._apply_worker, args=(item,), daemon=True).start()
@@ -4369,6 +4802,230 @@ class App(ctk.CTk):
         d.wait_window()
         return d.result
 
+    # -- Wallura-Konto & Abgleich zwischen PCs
+    def _set_sync_notify(self, on):
+        global SYNC_NOTIFY
+        SYNC_NOTIFY = self._sync_touch if on else None
+
+    def _cloud_resume_start(self):
+        """Gemerkte Konto-Anmeldung dieses PCs beim Start übernehmen."""
+        session = load_cloud_session()
+        if not session:
+            return
+        self.cloud_token = session["token"]
+        threading.Thread(target=self._cloud_resume, args=(session["token"],), daemon=True).start()
+
+    def _cloud_resume(self, token):
+        try:
+            user = cloud_me(token)
+        except Exception as e:
+            msg = cloud_error_text(e, "Konto nicht erreichbar")
+            self.ui(lambda: self._cloud_resume_failed(msg))
+            return
+        if not user.get("name"):
+            self.ui(lambda: self._cloud_resume_failed(
+                "Die Anmeldung ist abgelaufen – bitte neu anmelden."))
+            return
+        self.ui(lambda: self._apply_cloud_user(user, token))
+
+    def _cloud_resume_failed(self, message):
+        self.cloud_token = ""
+        self.cloud = False
+        clear_cloud_session()
+        self._set_sync_notify(False)
+        self.set_status(message, True)
+
+    def _apply_cloud_user(self, user, token):
+        self.cloud_token = token
+        self.cloud = True
+        local = find_account(load_accounts(), user.get("name"))
+        self.user = {"name": user.get("name"),
+                     "role": (local or {}).get("role", user.get("role", "user")),
+                     "premium": bool((local or {}).get("premium", user.get("premium", False)))}
+        self.guest = False
+        self.acc = load_accounts()
+        self._set_sync_notify(True)
+        self._rebuild_ui()
+        self.set_status(f"Angemeldet als {self.user['name']} – gleiche Bibliothek ab …")
+        threading.Thread(target=self._cloud_bootstrap, daemon=True).start()
+
+    def _finish_cloud_login(self, res):
+        token, name = res.get("token") or "", res.get("name") or ""
+        password = res.get("password") or ""
+        res["password"] = ""
+        if not token or not name:
+            return
+        self.cloud_token = token
+        self.cloud = True
+        if res.get("remember", True):
+            save_cloud_session(token, name)
+        else:
+            clear_cloud_session()
+        local = mirror_local_account(name, password)
+        self.user = {"name": name,
+                     "role": (local or {}).get("role", res.get("role", "user")),
+                     "premium": bool((local or {}).get("premium", res.get("premium", False)))}
+        self.guest = False
+        self.acc = load_accounts()
+        if res.get("remember", True):
+            save_session(name, True)
+        else:
+            clear_session()
+        self._sync_hash = ""
+        self._set_sync_notify(True)
+        self._rebuild_ui()
+        self.set_status(f"Angemeldet als {name} – Bibliothek wird abgeglichen …")
+        threading.Thread(target=self._cloud_bootstrap, daemon=True).start()
+
+    def sync_now(self):
+        if not self.cloud_token:
+            self.set_status("Bitte zuerst mit deinem Wallura-Konto anmelden.", True)
+            return
+        self.set_status("Gleiche Bibliothek mit deinem Konto ab …")
+        threading.Thread(target=self._cloud_bootstrap, daemon=True).start()
+
+    def _sync_touch(self):
+        """Nach einer Änderung den Abgleich anstoßen (kurz sammeln, dann senden)."""
+        if not self.cloud_token or self._closing:
+            return
+        if threading.current_thread() is threading.main_thread():
+            self._schedule_sync()
+        else:
+            self.ui(self._schedule_sync)
+
+    def _schedule_sync(self):
+        if self._closing or not self.cloud_token:
+            return
+        if self._sync_job:
+            try:
+                self.after_cancel(self._sync_job)
+            except Exception:
+                pass
+        self._sync_job = self.after(6000, self._sync_kick)
+
+    def _sync_kick(self):
+        self._sync_job = None
+        if not self.cloud_token or self._closing:
+            return
+        threading.Thread(target=self._cloud_push, daemon=True).start()
+
+    def _cloud_bootstrap(self):
+        """Server-Bibliothek holen, fehlende Dateien laden, dann hochladen."""
+        token = self.cloud_token
+        if not token:
+            return
+        try:
+            data = fetch_cloud_library(token)
+        except Exception as e:
+            msg = (_cloud_error_text(e) if isinstance(e, urllib.error.HTTPError)
+                   else cloud_error_text(e, "Abgleich fehlgeschlagen"))
+            self.ui(lambda: self.set_status(msg, True))
+            return
+        remote = data.get("items") if isinstance(data.get("items"), list) else []
+        self.ui(lambda: self._cloud_after_pull(remote))
+
+    def _cloud_after_pull(self, remote):
+        if self._closing:
+            return
+        downloads, changed = cloud_merge_library(self.cfg["items"], remote, LIB_DIR)
+        if changed:
+            save_config(self.cfg)
+            self.refresh_library()
+        self._update_sync_status(f"{len(self.cfg['items'])} Wallpaper")
+        if downloads:
+            self.set_status(f"Lade {len(downloads)} Wallpaper aus deinem Konto …")
+            threading.Thread(target=self._cloud_downloads, args=(downloads,), daemon=True).start()
+        else:
+            threading.Thread(target=self._cloud_push, daemon=True).start()
+
+    def _cloud_downloads(self, items):
+        token = self.cloud_token
+        for item in items:
+            if self._closing or not token:
+                break
+            try:
+                download_cloud_file(token, item["file"]["id"], Path(item["src"]))
+                item.pop("pending", None)
+                try:
+                    make_local_thumb(item["id"], item["src"])
+                except Exception:
+                    pass
+                self.ui(self.refresh_library)
+                self.ui(lambda t=item.get("title"): self.set_status(f"Geladen: {shorten(t, 40)}"))
+            except Exception as e:
+                msg = cloud_error_text(e, "Download fehlgeschlagen")
+                self.ui(lambda m=msg: self.set_status(m, True))
+        self.ui(lambda: save_config(self.cfg))
+        self._cloud_push()
+
+    def _cloud_push(self):
+        """Eigene Videodateien und die Bibliothek zum Konto schicken."""
+        token = self.cloud_token
+        if not token or self._closing or not self._sync_lock.acquire(blocking=False):
+            return
+        try:
+            self._syncing = True
+            for item in list(self.cfg["items"]):
+                if self._closing or not self.cloud_token:
+                    return
+                if item.get("kind") != "local" or item.get("remote_only") or item.get("pending"):
+                    continue
+                path = Path(str(item.get("src") or ""))
+                try:
+                    if not path.is_file():
+                        continue
+                    size = path.stat().st_size
+                except OSError:
+                    continue
+                file = item.get("file") if isinstance(item.get("file"), dict) else {}
+                if file.get("id") and int(file.get("size") or 0) == size:
+                    continue
+                if size > CLOUD_MAX_FILE:
+                    item["cloud_big"] = True
+                    continue
+                try:
+                    res = upload_cloud_file(token, uuid.uuid4().hex, path, path.name)
+                    item["file"] = {"id": res.get("id") or "", "name": path.name,
+                                    "size": int(res.get("size") or size)}
+                    item.pop("cloud_big", None)
+                    save_config(self.cfg)
+                except urllib.error.HTTPError as e:
+                    msg = _cloud_error_text(e)
+                    self.ui(lambda m=msg: self.set_status("Upload: " + m, True))
+                except Exception as e:
+                    msg = cloud_error_text(e, "Upload fehlgeschlagen")
+                    self.ui(lambda m=msg: self.set_status(m, True))
+            payload = [cloud_item_payload(i) for i in self.cfg["items"]]
+            digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+            if digest == self._sync_hash:
+                return
+            push_cloud_library(token, payload)
+            self._sync_hash = digest
+            self.ui(lambda: self._update_sync_status("abgeglichen"))
+        except Exception as e:
+            msg = (_cloud_error_text(e) if isinstance(e, urllib.error.HTTPError)
+                   else cloud_error_text(e, "Abgleich fehlgeschlagen"))
+            self.ui(lambda: self.set_status(msg, True))
+        finally:
+            self._syncing = False
+            self._sync_lock.release()
+
+    def _update_sync_status(self, text):
+        label = getattr(self, "_sync_lbl", None)
+        if label is None:
+            return
+        try:
+            label.configure(text="Abgleich: " + text)
+        except Exception:
+            pass
+
+    @staticmethod
+    def _quiet_logout(token):
+        try:
+            cloud_logout(token)
+        except Exception:
+            pass
+
     def login(self):
         """Anmelden im laufenden Fenster – laufende Wallpaper und Bibliothek bleiben erhalten."""
         if not self.guest or self._login_open or self._closing:
@@ -4383,6 +5040,9 @@ class App(ctk.CTk):
             self._login_open = False
         if not res:
             return
+        if res.get("cloud"):
+            self._finish_cloud_login(res)
+            return
         self.user = {"name": res["name"], "role": res.get("role", "user"),
                      "premium": bool(res.get("premium"))}
         self.guest = False
@@ -4396,6 +5056,13 @@ class App(ctk.CTk):
         """Zurück in den Gastmodus – Wallpaper laufen weiter."""
         if self.guest or self._closing:
             return
+        token = self.cloud_token
+        self.cloud_token = ""
+        self.cloud = False
+        clear_cloud_session()
+        self._set_sync_notify(False)
+        if token:
+            threading.Thread(target=lambda: self._quiet_logout(token), daemon=True).start()
         clear_session()
         self.user = {"name": GAST, "role": "user"}
         self.guest = True
@@ -4436,6 +5103,8 @@ class App(ctk.CTk):
                 return "Das aktuelle Passwort ist falsch."
             if len(values.get("new", "")) < MIN_PW_LEN:
                 return f"Das neue Passwort braucht mindestens {MIN_PW_LEN} Zeichen."
+            if self.cloud_token and len(values.get("new", "")) < 6:
+                return "Fürs Wallura-Konto braucht das Passwort mindestens 6 Zeichen."
             if values.get("new") != values.get("new2"):
                 return "Die neuen Passwörter sind nicht gleich."
             return None
@@ -4450,11 +5119,22 @@ class App(ctk.CTk):
         res = dlg.result
         if res is None:
             return
+        if self.cloud_token:
+            try:
+                cloud_change_password(self.cloud_token, res["old"], res["new"])
+            except urllib.error.HTTPError as e:
+                self.set_status(_cloud_error_text(e), True)
+                return
+            except Exception as e:
+                self.set_status(cloud_error_text(e, "Passwort nicht geändert"), True)
+                return
         self.acc = load_accounts()
         ok, err = set_password(self.acc, name, res["new"])
         self.set_status("Passwort geändert." if ok else err, not ok)
         if ok:
             save_session(name, True)
+            if self.cloud_token:
+                save_cloud_session(self.cloud_token, name)
             self.toast("Passwort geändert")
 
     def add_user(self):
