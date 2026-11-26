@@ -11,7 +11,8 @@ const JSON_HEADERS = {
 
 const NAME_RE = /^[A-Za-z0-9._-]{2,32}$/;
 const PASSWORD_MIN = 6;
-const PBKDF2_ROUNDS = 150_000;
+// Cloudflare WebCrypto erlaubt höchstens 100000 PBKDF2-Runden.
+const PBKDF2_ROUNDS = 100_000;
 const SESSION_DAYS = 180;
 const MAX_ITEMS = 2000;
 const MAX_LIBRARY_BYTES = 512 * 1024;
