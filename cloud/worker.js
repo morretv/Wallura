@@ -227,7 +227,10 @@ async function login(env, request) {
   const row = await env.DB.prepare("SELECT id, name, pw, role, premium FROM users WHERE name = ?1")
     .bind(name)
     .first();
-  if (!row || !(await verifyPassword(password, row.pw))) {
+  // Getrennt melden: so kann die App „Konto gibt es noch nicht“ von „Passwort falsch“
+  // unterscheiden und beim Registrieren helfen (Spalte ist COLLATE NOCASE).
+  if (!row) return json({ error: "unknown_name" }, 404);
+  if (!(await verifyPassword(password, row.pw))) {
     return json({ error: "bad_credentials" }, 401);
   }
   const token = await createSession(env, row.id);

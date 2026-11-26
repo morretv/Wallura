@@ -719,7 +719,8 @@ CLOUD_ERRORS = {
     "invalid_name": "Name: 2–32 Zeichen, nur Buchstaben, Zahlen, Punkt, _ und -",
     "weak_password": "Das Passwort braucht mindestens 6 Zeichen.",
     "name_taken": "Diesen Namen gibt es schon – bitte anmelden.",
-    "bad_credentials": "Name oder Passwort ist falsch.",
+    "bad_credentials": "Name oder Passwort ist falsch – beim Passwort zählt Groß-/Kleinschreibung.",
+    "unknown_name": "Diesen Namen gibt es auf dem Server noch nicht – bitte „Neu registrieren“ wählen.",
     "unauthorized": "Die Anmeldung ist abgelaufen – bitte neu anmelden.",
     "file_too_large": "Die Datei ist zu groß für den Abgleich (höchstens 90 MB).",
     "quota": "Der Speicher deines Kontos ist voll (400 MB).",
@@ -729,13 +730,20 @@ CLOUD_ERRORS = {
 }
 
 
+def _cloud_error_code(exc):
+    """Fehlercode einer Server-Antwort (z. B. „unknown_name“), sonst ""."""
+    if isinstance(exc, urllib.error.HTTPError):
+        try:
+            return str(json.loads(exc.read().decode("utf-8") or "{}").get("error") or "")
+        except Exception:
+            return ""
+    return ""
+
+
 def _cloud_error_text(exc):
     """Server-Fehlercode in einen verständlichen Satz übersetzen."""
     if isinstance(exc, urllib.error.HTTPError):
-        try:
-            code = (json.loads(exc.read().decode("utf-8") or "{}").get("error") or "")
-        except Exception:
-            code = ""
+        code = _cloud_error_code(exc)
         return CLOUD_ERRORS.get(code, f"Server-Fehler {exc.code}.")
     return cloud_error_text(exc, "Server nicht erreichbar")
 
@@ -747,8 +755,11 @@ def cloud_auth(kind, name, pw):
         if not res.get("token"):
             return False, {}, "Der Server hat keine Sitzung zurückgegeben."
         return True, res, ""
+    except urllib.error.HTTPError as e:
+        code = _cloud_error_code(e)
+        return False, {"error": code}, CLOUD_ERRORS.get(code, f"Server-Fehler {e.code}.")
     except Exception as e:
-        return False, {}, _cloud_error_text(e)
+        return False, {}, cloud_error_text(e, "Server nicht erreichbar")
 
 
 def cloud_me(token):
@@ -2330,7 +2341,10 @@ class LoginDialog(ctk.CTkToplevel):
         self._busy = False
         self.primary.configure(state="normal", text=self._primary_text())
         if not ok:
-            self.err.configure(text=err or "Anmeldung fehlgeschlagen.")
+            if (data or {}).get("error") == "unknown_name" and self._mode == "login":
+                self._offer_register(name, pw)
+            else:
+                self.err.configure(text=err or "Anmeldung fehlgeschlagen.")
             self.after(120, self._poll)
             return
         user = data.get("user") or {}
@@ -2338,6 +2352,19 @@ class LoginDialog(ctk.CTkToplevel):
                       "name": user.get("name", name), "role": user.get("role", "user"),
                       "premium": bool(user.get("premium")), "password": pw,
                       "remember": bool(self.remember_var.get())})
+
+    def _offer_register(self, name, pw):
+        """Der Name ist auf dem Server unbekannt: Registrieren mit demselben Passwort anbieten."""
+        self._set_tab("Neu registrieren")
+        try:
+            for entry, value in ((self.e_name, name), (self.e_pw, pw), (self.e_pw2, pw)):
+                entry.delete(0, "end")
+                entry.insert(0, value)
+        except Exception:
+            pass
+        self.hint.configure(text="Diesen Namen gibt es noch nicht. Prüfe Name und Passwort und tippe auf "
+                                 "„Konto erstellen“ – damit gilt das Konto dann auf jedem PC.")
+        self.err.configure(text="Noch kein Wallura-Konto mit diesem Namen.")
 
     def _finish(self, session):
         self._done = True
