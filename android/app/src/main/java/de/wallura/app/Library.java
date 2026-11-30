@@ -30,6 +30,7 @@ final class Library {
     static final String KEY_BATTERY = "pause_battery";
     static final String KEY_SPEED = "speed";
     static final String KEY_NIGHT = "night_video";
+    static final String KEY_ICON = "app_icon";
 
     static final String SORT_NEW = "new";
     static final String SORT_AZ = "az";
@@ -48,6 +49,15 @@ final class Library {
 
     static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    /** Gewähltes App-Symbol (activity-alias in der AndroidManifest). */
+    static String appIcon(Context c) {
+        return prefs(c).getString(KEY_ICON, "IconClassic");
+    }
+
+    static void setAppIcon(Context c, String alias) {
+        prefs(c).edit().putString(KEY_ICON, alias).apply();
     }
 
     /** Ordner mit den importierten Videos (im App-Speicher, damit keine Rechte verloren gehen). */
