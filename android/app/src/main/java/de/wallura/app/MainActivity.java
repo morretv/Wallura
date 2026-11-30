@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.app.WallpaperManager;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
@@ -38,6 +39,15 @@ public class MainActivity extends Activity {
     private static final int REQ_EXPORT = 1002;
     private static final int REQ_NIGHT = 1003;
 
+    /** Mitgelieferte App-Symbole – je Eintrag ein activity-alias in der AndroidManifest. */
+    private static final String[][] ICONS = {
+            {"Klassisch", "IconClassic"},
+            {"Neon", "IconNeon"},
+            {"Sunset", "IconSunset"},
+            {"Mint", "IconMint"},
+            {"Mitternacht", "IconMidnight"},
+    };
+
     private TextView status;
     private TextView count;
     private EditText search;
@@ -65,6 +75,7 @@ public class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
 
         version = versionName();
+        applySavedIcon();
 
         status = findViewById(R.id.status);
         count = findViewById(R.id.lib_count);
@@ -504,8 +515,64 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- Einstellungen
 
+    /** App-Symbol wechseln: fünf Varianten stehen zur Auswahl. */
+    private void buildIconSection() {
+        LinearLayout look = Ui.section(this, settings, "App-Symbol");
+        Ui.block(this, look, "Symbol auf dem Startbildschirm",
+                "Wähle das Wallura-Symbol aus – die App bleibt dabei geöffnet.");
+        LinearLayout chips = Ui.chipScroll(this, look);
+        String current = Library.appIcon(this);
+        for (int i = 0; i < ICONS.length; i++) {
+            final String alias = ICONS[i][1];
+            TextView chip = Ui.pill(this, ICONS[i][0],
+                    alias.equals(current) ? Ui.CHIP_ON : Ui.CHIP_OFF);
+            chip.setOnClickListener(v -> {
+                applyIcon(alias);
+                buildSettings();
+                setStatus("App-Symbol geändert – der Startbildschirm aktualisiert sich gleich.");
+            });
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (i > 0) {
+                params.leftMargin = Ui.dp(this, 6);
+            }
+            chips.addView(chip, params);
+        }
+    }
+
+    /** Aktiviert genau eine Icon-Variante und merkt sie sich. */
+    private void applyIcon(String alias) {
+        PackageManager pm = getPackageManager();
+        for (String[] icon : ICONS) {
+            ComponentName cn = new ComponentName(this, getPackageName() + "." + icon[1]);
+            int state = icon[1].equals(alias)
+                    ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    : PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+            try {
+                pm.setComponentEnabledSetting(cn, state, PackageManager.DONT_KILL_APP);
+            } catch (Exception ignored) {
+            }
+        }
+        Library.setAppIcon(this, alias);
+    }
+
+    /** Nach einem Neustart sicherstellen, dass das gewählte Symbol aktiv ist. */
+    private void applySavedIcon() {
+        try {
+            String alias = Library.appIcon(this);
+            ComponentName cn = new ComponentName(this, getPackageName() + "." + alias);
+            if (getPackageManager().getComponentEnabledSetting(cn)
+                    == PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                applyIcon(alias);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     private void buildSettings() {
         settings.removeAllViews();
+
+        buildIconSection();
 
         LinearLayout play = Ui.section(this, settings, "Wiedergabe");
         Ui.block(this, play, "Anpassung",

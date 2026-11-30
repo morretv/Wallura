@@ -47,7 +47,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageTk
 # ----------------------------------------------------------------------------- Pfade
 APP_NAME = "Wallura"
 COPYRIGHT = "© 2026 MorreTv. Open Source (MIT)"
-APP_VERSION = "2.2.0"   # wird vom Build / GitHub-Workflow aus dem Release-Tag gesetzt
+APP_VERSION = "2.2.1"   # wird vom Build / GitHub-Workflow aus dem Release-Tag gesetzt
 # GitHub-Repo für automatische Updates ("benutzername/repo"). Dort muss pro Version ein Release
 # mit der Datei Wallura-Setup.exe liegen (Repo bzw. Releases müssen öffentlich sein).
 GITHUB_REPO = "MorreTv/Wallura"
@@ -160,6 +160,18 @@ DESK_FONTS = {
     "Impact": ("impact.ttf", "impact.ttf", "Impact"),
     "Comic Sans MS": ("comic.ttf", "comicbd.ttf", "Comic Sans MS"),
 }
+# Farben für das App-Symbol (Fenster, Infobereich und schwebende Taskleiste).
+ICON_STYLES = {
+    "Blau": ((76, 194, 255), (255, 255, 255)),
+    "Neon": ((255, 111, 174), (255, 255, 255)),
+    "Violett": ((167, 139, 250), (255, 255, 255)),
+    "Gold": ((245, 191, 63), (24, 20, 8)),
+    "Mint": ((126, 240, 192), (8, 32, 24)),
+    "Anthrazit": ((44, 50, 62), (243, 245, 249)),
+}
+# Formen der schwebenden Taskleiste.
+BAR_STYLES = ("Blase", "Leiste", "Kreis")
+BAR_KEY = "#010203"   # Schlüsselfarbe: wird als transparente Fensterfarbe gesetzt
 DESK_WEEK = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 DESK_MONTH = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August",
               "September", "Oktober", "November", "Dezember")
@@ -201,6 +213,13 @@ DEFAULTS = {
     "auto_update": True,
     "update_repo": "",    # optional: überschreibt GITHUB_REPO
     "cloud_token": "",    # Zugang zur Konten-Übersicht (wird beim Freischalten gesetzt)
+    "icon": "Blau",      # Farbe des App-Symbols (Fenster, Infobereich, Taskleiste)
+    "bar": {              # schwebende Taskleiste zum Steuern
+        "on": False,
+        "style": "Blase", # Blase, Leiste oder Kreis
+        "x": None,        # gemerkte Position (None = unten mittig)
+        "y": None,
+    },
     "desk": {             # Premium: eigener Desktop mit Uhr/Datum/Text
         "bg": "",         # eigener Hintergrund (Bild/Video), leer = Thema
         "theme": "Anime-Dämmerung",
@@ -332,6 +351,14 @@ def load_config():
         "color": raw_desk.get("color") if raw_desk.get("color") in DESK_COLORS else base_desk["color"],
         "font": raw_desk.get("font") if raw_desk.get("font") in DESK_FONTS else base_desk["font"],
         "size": desk_size,
+    }
+    cfg["icon"] = cfg.get("icon") if cfg.get("icon") in ICON_STYLES else DEFAULTS["icon"]
+    raw_bar = cfg.get("bar") if isinstance(cfg.get("bar"), dict) else {}
+    cfg["bar"] = {
+        "on": _as_bool(raw_bar.get("on"), False),
+        "style": raw_bar.get("style") if raw_bar.get("style") in BAR_STYLES else DEFAULTS["bar"]["style"],
+        "x": raw_bar.get("x") if isinstance(raw_bar.get("x"), int) else None,
+        "y": raw_bar.get("y") if isinstance(raw_bar.get("y"), int) else None,
     }
     cfg["night_id"] = cfg.get("night_id") if isinstance(cfg.get("night_id"), str) else ""
     cfg["last_kind"] = cfg.get("last_kind") if cfg.get("last_kind") in KIND_FILTER else DEFAULTS["last_kind"]
@@ -743,12 +770,25 @@ def placeholder(w=480, h=270):
     return img
 
 
-def make_icon(size=64):
+def make_icon(size=64, style="Blau"):
+    """App-Symbol als Bild – Farbe passend zum gewählten Stil."""
+    fill, mark = ICON_STYLES.get(style, ICON_STYLES["Blau"])
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle((2, 2, size - 2, size - 2), radius=size // 4, fill=(76, 194, 255, 255))
-    d.polygon([(size * .38, size * .28), (size * .38, size * .72), (size * .74, size * .5)], fill=(255, 255, 255, 255))
+    d.rounded_rectangle((2, 2, size - 2, size - 2), radius=max(2, size // 4),
+                        fill=fill + (255,), outline=mark + (70,), width=max(1, size // 32))
+    d.polygon([(size * .38, size * .28), (size * .38, size * .72), (size * .74, size * .5)],
+              fill=mark + (255,))
     return img
+
+
+def round_points(x1, y1, x2, y2, r):
+    """Eckpunkte für ein abgerundetes Rechteck (Canvas-Polygon mit smooth=True)."""
+    r = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
+    return [x1 + r, y1, x1 + r, y1, x2 - r, y1, x2 - r, y1, x2, y1, x2, y1 + r,
+            x2, y1 + r, x2, y2 - r, x2, y2 - r, x2, y2, x2 - r, y2, x2 - r, y2,
+            x1 + r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y2 - r, x1, y1 + r,
+            x1, y1 + r, x1, y1]
 
 
 def save_thumb(item_id, img):
@@ -2373,7 +2413,14 @@ class App(ctk.CTk):
             self._setup_tray()
         except Exception:
             self.tray = None  # ohne Tray darf das Schließen das Fenster nicht unerreichbar machen
+        self._bar = None
+        self._bar_labels = []
+        self._bar_style = None
+        self._bar_press = None
+        self._apply_icon()
         self.protocol("WM_DELETE_WINDOW", self.hide_to_tray)
+        if self._bar_cfg().get("on"):
+            self.after(300, lambda: self._show_bar(True))
         self.bind("<Configure>", self._on_resize)
         self.after(100, self._poll)
         if start_hidden:
@@ -2570,7 +2617,8 @@ class App(ctk.CTk):
         head.pack(side="top", fill="x", padx=18, pady=(22, 18))
         try:
             self._logo = ctk.CTkImage(make_icon(128), size=(40, 40))
-            ctk.CTkLabel(head, image=self._logo, text="").pack(side="left", padx=(0, 12))
+            self._logo_label = ctk.CTkLabel(head, image=self._logo, text="")
+            self._logo_label.pack(side="left", padx=(0, 12))
         except Exception:
             pass
         titles = ctk.CTkFrame(head, fg_color="transparent")
@@ -2809,6 +2857,24 @@ class App(ctk.CTk):
         self.q_menu.set(str(self.cfg["quality"]))
         self.q_menu.grid(row=0, column=1, sticky="e", padx=(16, 0))
         ctk.CTkFrame(play, height=6, fg_color="transparent").pack()
+
+        look = self._section(inner, "Darstellung", "App-Symbol und deine eigene Taskleiste.")
+        row = self._row(look, "App-Symbol",
+                        "Farbe des Symbols in Fenster, Infobereich und Taskleiste.")
+        self.icon_menu = ctk.CTkOptionMenu(row, values=list(ICON_STYLES), command=self.on_icon, width=200,
+                                           **self._menu_style())
+        self.icon_menu.set(self.cfg.get("icon", "Blau"))
+        self.icon_menu.grid(row=0, column=1, sticky="e", padx=(16, 0))
+        self.sw_bar = self._switch_row(look, "Schwebende Taskleiste",
+                                       "Kleine Leiste über allen Fenstern – Pause, Weiter, Stop und Öffnen. "
+                                       "Mit der Maus verschiebbar.", self.on_bar,
+                                       self._bar_cfg().get("on"))
+        row = self._row(look, "Form der Taskleiste", "Blase, klassische Leiste oder runder Kreis.")
+        self.bar_menu = ctk.CTkOptionMenu(row, values=list(BAR_STYLES), command=self.on_bar_style, width=200,
+                                          **self._menu_style())
+        self.bar_menu.set(self._bar_cfg().get("style", "Blase"))
+        self.bar_menu.grid(row=0, column=1, sticky="e", padx=(16, 0))
+        ctk.CTkFrame(look, height=6, fg_color="transparent").pack()
 
         # System und Tools & Updates stehen jedem zur Verfügung – auch ohne Konto (Gastmodus).
         sysp = self._section(inner, "System", "Start, Ruhezeiten und Verhalten im Hintergrund.")
@@ -3054,6 +3120,7 @@ class App(ctk.CTk):
         self._refresh_monitor_ui()
         self._update_stats()
         self._refresh_now_playing()
+        self._refresh_bar()
         for w in self.scroll.winfo_children():
             w.destroy()
         on = {}
@@ -3673,6 +3740,7 @@ class App(ctk.CTk):
         save_config(self.cfg)
         threading.Thread(target=lambda: (self.player.apply(self._assign_items(a)), self.ui(self.refresh_library)),
                          daemon=True).start()
+        self._refresh_bar()
         self.set_status(msg)
 
     def restart_current(self):
@@ -3998,6 +4066,7 @@ class App(ctk.CTk):
             return
         self.player.set_manual_pause(not self.player.paused_manual)
         self.btn_pause.configure(text="Weiter" if self.player.paused_manual else "Pause")
+        self._refresh_bar()
         self.set_status("Pausiert." if self.player.paused_manual else "Läuft weiter.")
 
     # -- Download
@@ -4676,6 +4745,199 @@ class App(ctk.CTk):
                 pass
             ctk.CTkLabel(info, text="  ·  ".join(p for p in parts if p), font=self._font(11),
                          text_color=MUTED, anchor="w").pack(anchor="w")
+
+    # -- App-Symbol und schwebende Taskleiste
+    def _apply_icon(self):
+        """Symbol in Fenster, Infobereich und Taskleiste neu einfärben."""
+        style = self.cfg.get("icon", "Blau")
+        try:
+            self._logo = ctk.CTkImage(make_icon(128, style), size=(40, 40))
+            label = getattr(self, "_logo_label", None)
+            if label is not None:
+                label.configure(image=self._logo)
+        except Exception:
+            pass
+        try:
+            self._win_icon = ImageTk.PhotoImage(make_icon(64, style))
+            self.iconphoto(True, self._win_icon)
+        except Exception:
+            pass
+        if self.tray is not None:
+            try:
+                self.tray.icon = make_icon(64, style)
+            except Exception:
+                pass
+
+    def on_icon(self, label):
+        if label not in ICON_STYLES:
+            return
+        self.cfg["icon"] = label
+        save_config(self.cfg)
+        self._apply_icon()
+        self.set_status(f"App-Symbol: {label}.")
+
+    def _bar_cfg(self):
+        bar = self.cfg.get("bar")
+        if not isinstance(bar, dict):
+            bar = dict(DEFAULTS["bar"])
+            self.cfg["bar"] = bar
+        return bar
+
+    def on_bar(self):
+        on = bool(self.sw_bar.get())
+        self._bar_cfg()["on"] = on
+        save_config(self.cfg)
+        self._show_bar(on)
+        self.set_status("Schwebende Taskleiste an – mit der Maus verschiebbar." if on
+                        else "Schwebende Taskleiste aus.")
+
+    def on_bar_style(self, label):
+        if label not in BAR_STYLES:
+            return
+        self._bar_cfg()["style"] = label
+        save_config(self.cfg)
+        if self._bar_cfg().get("on"):
+            self._build_bar(force=True)
+        self.set_status(f"Taskleiste: {label}.")
+
+    @staticmethod
+    def _bar_size(style):
+        if style == "Kreis":
+            return 68, 68
+        if style == "Leiste":
+            return 286, 46
+        return 268, 58
+
+    def _bar_actions(self):
+        paused = bool(self.player.paused_manual)
+        return [("▶" if paused else "⏸", "Weiter" if paused else "Pause", self.toggle_pause),
+                ("⏭", "Nächstes Wallpaper", self.next_wallpaper),
+                ("⏹", "Wallpaper stoppen", self.stop_wallpaper),
+                ("⌂", "Wallura öffnen", self.show_window),
+                ("✕", "Taskleiste ausblenden", self._bar_off)]
+
+    def _build_bar(self, force=False):
+        style = self._bar_cfg().get("style", "Blase")
+        if not force and self._bar is not None and self._bar_style == style:
+            self._refresh_bar()
+            return
+        self._destroy_bar()
+        w, h = self._bar_size(style)
+        try:
+            win = tk.Toplevel(self)
+            win.overrideredirect(True)
+            win.attributes("-topmost", True)
+            try:
+                win.attributes("-transparentcolor", BAR_KEY)
+            except Exception:
+                pass
+            win.configure(bg=BAR_KEY)
+            canvas = tk.Canvas(win, width=w, height=h, bg=BAR_KEY, highlightthickness=0, bd=0)
+            canvas.pack()
+            radius = h // 2 if style == "Blase" else (12 if style == "Leiste" else w // 2)
+            canvas.create_polygon(round_points(1, 1, w - 1, h - 1, radius), smooth=True,
+                                  fill=SURFACE2, outline=BORDER)
+        except Exception as exc:  # ohne Taskleiste läuft Wallura normal weiter
+            self._bar = None
+            self.set_status(f"Taskleiste ließ sich nicht öffnen: {exc}", True)
+            return
+        self._bar = win
+        self._bar_style = style
+        self._bar_labels = []
+        actions = self._bar_actions()
+        if style == "Kreis":
+            actions = actions[:1]
+        step = (w - 20) / len(actions)
+        for i, (symbol, _hint, action) in enumerate(actions):
+            base = MUTED if symbol == "✕" else TEXT
+            label = tk.Label(win, text=symbol, bg=SURFACE2, fg=base,
+                             font=("Segoe UI Symbol", 14 if style == "Leiste" else 16), cursor="hand2")
+            label.place(x=int(10 + i * step), y=(h - 32) // 2, width=int(step), height=32)
+            label.bind("<Enter>", lambda e, lb=label: lb.configure(fg=ACCENT))
+            label.bind("<Leave>", lambda e, lb=label, c=base: lb.configure(fg=c))
+            self._bar_bind(label, action)
+            self._bar_labels.append(label)
+        self._bar_bind(canvas, None)
+        self._place_bar()
+        self._refresh_bar()
+
+    def _bar_bind(self, widget, action):
+        def down(event):
+            self._bar_press = (event.x_root, event.y_root,
+                               event.x_root - self._bar.winfo_x(), event.y_root - self._bar.winfo_y())
+
+        def move(event):
+            if self._bar is None or self._bar_press is None:
+                return
+            self._bar.geometry(f"+{event.x_root - self._bar_press[2]}+{event.y_root - self._bar_press[3]}")
+
+        def up(event):
+            press, self._bar_press = self._bar_press, None
+            if press is None or self._bar is None:
+                return
+            bar = self._bar_cfg()
+            bar["x"], bar["y"] = self._bar.winfo_x(), self._bar.winfo_y()
+            save_config(self.cfg)
+            if action is not None and abs(event.x_root - press[0]) + abs(event.y_root - press[1]) < 5:
+                action()
+
+        widget.bind("<ButtonPress-1>", down, add="+")
+        widget.bind("<B1-Motion>", move, add="+")
+        widget.bind("<ButtonRelease-1>", up, add="+")
+
+    def _place_bar(self):
+        if self._bar is None:
+            return
+        w, h = self._bar_size(self._bar_style or "Blase")
+        bar = self._bar_cfg()
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        x, y = bar.get("x"), bar.get("y")
+        if not isinstance(x, int) or not isinstance(y, int):
+            x, y = (sw - w) // 2, sh - h - 90
+        x, y = max(0, min(sw - w, x)), max(0, min(sh - h, y))
+        self._bar.geometry(f"{w}x{h}+{x}+{y}")
+
+    def _refresh_bar(self):
+        win = getattr(self, "_bar", None)
+        if win is None:
+            return
+        try:
+            if not win.winfo_exists():
+                return
+            actions = self._bar_actions()
+            if self._bar_style == "Kreis":
+                actions = actions[:1]
+            for label, entry in zip(self._bar_labels, actions):
+                if label.winfo_exists():
+                    label.configure(text=entry[0])
+        except Exception:
+            pass
+
+    def _show_bar(self, on=True):
+        if not on:
+            self._destroy_bar()
+            return
+        self._build_bar()
+        self._refresh_bar()
+
+    def _destroy_bar(self):
+        win, self._bar = getattr(self, "_bar", None), None
+        self._bar_labels = []
+        if win is not None:
+            try:
+                win.destroy()
+            except Exception:
+                pass
+
+    def _bar_off(self):
+        self._bar_cfg()["on"] = False
+        save_config(self.cfg)
+        self._destroy_bar()
+        try:
+            self.sw_bar.deselect()
+        except Exception:
+            pass
+        self.set_status("Schwebende Taskleiste aus.")
 
     # -- Tray
     def _setup_tray(self):
