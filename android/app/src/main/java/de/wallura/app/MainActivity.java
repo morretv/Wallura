@@ -11,7 +11,9 @@ import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.Editable;
+import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.EditText;
@@ -38,6 +40,7 @@ public class MainActivity extends Activity {
     private static final int REQ_PICK = 1001;
     private static final int REQ_EXPORT = 1002;
     private static final int REQ_NIGHT = 1003;
+    private static final int REQ_ICON = 1004;
 
     /** Mitgelieferte App-Symbole – je Eintrag ein activity-alias in der AndroidManifest. */
     private static final String[][] ICONS = {
@@ -64,6 +67,13 @@ public class MainActivity extends Activity {
     private TextView storageDesc;
     private View pageLibrary;
     private View pageSettings;
+    private View pageIcons;
+    private TextView navIcons;
+    private LinearLayout iconsList;
+    private EditText iconsSearch;
+    private TextView iconsCount;
+    private String pendingPkg;
+    private String pendingLabel;
 
     private String version = "";
     private boolean paused;
@@ -93,10 +103,16 @@ public class MainActivity extends Activity {
         btnPause = findViewById(R.id.btn_pause);
         pageLibrary = findViewById(R.id.page_library);
         pageSettings = findViewById(R.id.page_settings);
+        pageIcons = findViewById(R.id.page_icons);
+        navIcons = findViewById(R.id.nav_icons);
+        iconsList = findViewById(R.id.icons_list);
+        iconsSearch = findViewById(R.id.icons_search);
+        iconsCount = findViewById(R.id.icons_count);
 
         ((TextView) findViewById(R.id.header_version)).setText("Version " + version);
 
         navLibrary.setOnClickListener(v -> showPage("library"));
+        navIcons.setOnClickListener(v -> showPage("icons"));
         navSettings.setOnClickListener(v -> showPage("settings"));
         findViewById(R.id.btn_set).setOnClickListener(v -> setAsWallpaper());
         findViewById(R.id.btn_add).setOnClickListener(v -> pickVideo());
@@ -153,8 +169,24 @@ public class MainActivity extends Activity {
             }
         });
 
+        iconsSearch.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                buildIconList();
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+            }
+        });
+
         buildFilters();
         buildSort();
+        buildIconList();
         buildSettings();
         showPage("library");
         refresh();
@@ -430,6 +462,9 @@ public class MainActivity extends Activity {
         if (requestCode == REQ_NIGHT && resultCode == RESULT_OK && data != null && data.getData() != null) {
             importNight(data.getData());
         }
+        if (requestCode == REQ_ICON && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            applyOwnIcon(data.getData());
+        }
     }
 
     /** Kopiert das gewählte Video in den App-Ordner – so bleibt es dauerhaft nutzbar. */
@@ -572,6 +607,7 @@ public class MainActivity extends Activity {
     private void buildSettings() {
         settings.removeAllViews();
 
+        buildSymbolsSection();
         buildIconSection();
 
         LinearLayout play = Ui.section(this, settings, "Wiedergabe");
@@ -1000,16 +1036,197 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    // ---------------------------------------------------------------- Eigene Symbole
+
+    /** Einstieg in die Icon-Werkstatt und der Weg an Play Protect vorbei. */
+    private void buildSymbolsSection() {
+        LinearLayout symbols = Ui.section(this, settings, "Eigene Symbole");
+        LinearLayout row = Ui.block(this, symbols, "Jede App mit eigenem Bild",
+                "Wähle ein Bild deiner Wahl – Wallura legt dafür eine Verknüpfung an, "
+                        + "die die App startet.");
+        TextView open = Ui.pill(this, "Symbole öffnen", Ui.PRIMARY);
+        open.setOnClickListener(v -> showPage("icons"));
+        Ui.wide(Ui.controls(this, row), open);
+
+        LinearLayout protect = Ui.section(this, settings, "Play Protect");
+        LinearLayout protectRow = Ui.block(this, protect, "Weniger Nachfragen beim Installieren",
+                "Android prüft jede App von außerhalb des Play Stores beim Installieren. "
+                        + "Wallura kann das nicht selbst abschalten; du kannst Play Protect einmal "
+                        + "in den Einstellungen ausschalten. Die APK ist immer mit demselben "
+                        + "Schlüssel signiert, damit Updates ohne Fehler durchlaufen.");
+        TextView protectBtn = Ui.pill(this, "Play-Protect-Einstellungen", Ui.SECONDARY);
+        protectBtn.setOnClickListener(v -> openPlayProtect());
+        Ui.wide(Ui.controls(this, protectRow), protectBtn);
+    }
+
+    /** Liste aller Apps, für die ein eigenes Symbol gesetzt werden kann. */
+    private void buildIconList() {
+        if (iconsList == null) {
+            return;
+        }
+        String query = iconsSearch.getText().toString().trim().toLowerCase(Locale.GERMANY);
+        List<IconWorkshop.AppEntry> apps = IconWorkshop.apps(this);
+        PackageManager pm = getPackageManager();
+        iconsList.removeAllViews();
+        int shown = 0;
+        for (IconWorkshop.AppEntry app : apps) {
+            if (!query.isEmpty()
+                    && !app.label.toLowerCase(Locale.GERMANY).contains(query)
+                    && !app.pkg.toLowerCase(Locale.GERMANY).contains(query)) {
+                continue;
+            }
+            shown++;
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackgroundResource(R.drawable.bg_card);
+            int pad = Ui.dp(this, 10);
+            row.setPadding(pad, pad, pad, pad);
+
+            ImageView icon = new ImageView(this);
+            LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(
+                    Ui.dp(this, 42), Ui.dp(this, 42));
+            row.addView(icon, iconParams);
+            try {
+                icon.setImageDrawable(pm.getApplicationIcon(app.pkg));
+            } catch (Exception ignored) {
+            }
+
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            textParams.leftMargin = Ui.dp(this, 12);
+            row.addView(texts, textParams);
+            texts.addView(Ui.text(this, app.label, 14, Ui.col(this, R.color.text), true));
+            TextView sub = Ui.text(this, app.pkg, 10, Ui.col(this, R.color.muted), false);
+            sub.setSingleLine(true);
+            sub.setEllipsize(TextUtils.TruncateAt.END);
+            texts.addView(sub);
+
+            TextView choose = Ui.pill(this, "Symbol", Ui.SECONDARY);
+            choose.setOnClickListener(v -> chooseIcon(app));
+            LinearLayout.LayoutParams chooseParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            chooseParams.leftMargin = Ui.dp(this, 10);
+            row.addView(choose, chooseParams);
+
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rowParams.bottomMargin = Ui.dp(this, 8);
+            iconsList.addView(row, rowParams);
+        }
+
+        iconsCount.setText(shown == 0 ? "Keine App gefunden"
+                : (shown == 1 ? "1 App" : shown + " Apps"));
+        if (shown == 0) {
+            TextView empty = Ui.text(this, query.isEmpty()
+                            ? "Keine Apps gefunden. Andere Apps kann Android nicht abfragen."
+                            : "Kein Treffer für „" + iconsSearch.getText().toString().trim() + "“.",
+                    11, Ui.col(this, R.color.muted), false);
+            empty.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+            iconsList.addView(empty);
+        }
+    }
+
+    /** Bild für eine App wählen. */
+    private void chooseIcon(IconWorkshop.AppEntry app) {
+        pendingPkg = app.pkg;
+        pendingLabel = app.label;
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivityForResult(intent, REQ_ICON);
+        } catch (Exception e) {
+            setStatus("Keine Bildauswahl gefunden: " + e.getMessage(), true);
+        }
+    }
+
+    /** Gewähltes Bild zuschneiden und danach nach dem Namen der Verknüpfung fragen. */
+    private void applyOwnIcon(final Uri uri) {
+        final String pkg = pendingPkg;
+        final String label = pendingLabel;
+        if (pkg == null || label == null) {
+            return;
+        }
+        setStatus("Bild wird vorbereitet …");
+        new Thread(() -> {
+            Bitmap icon;
+            try {
+                icon = IconWorkshop.load(this, uri, 512);
+            } catch (Exception e) {
+                runOnUiThread(() -> setStatus("Bild nicht lesbar: " + e.getMessage(), true));
+                return;
+            }
+            runOnUiThread(() -> askShortcutName(pkg, label, icon));
+        }).start();
+    }
+
+    private void askShortcutName(final String pkg, final String label, final Bitmap icon) {
+        final EditText input = new EditText(this);
+        input.setText(label);
+        input.setSelection(input.getText().length());
+        new AlertDialog.Builder(this)
+                .setTitle("Symbol für " + label)
+                .setMessage("Wallura legt eine Verknüpfung mit deinem Bild an, die " + label
+                        + " startet. Der Startbildschirm fragt danach, wo sie abgelegt werden soll.")
+                .setView(input)
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Anheften", (dialog, which) -> pinIcon(pkg, input.getText().toString(), icon))
+                .show();
+    }
+
+    private void pinIcon(String pkg, String label, Bitmap icon) {
+        if (!IconWorkshop.canPin(this)) {
+            setStatus("Dieser Startbildschirm kann keine Verknüpfungen anheften – andere Apps "
+                    + "lassen sich unter Android nicht direkt umbenennen.", true);
+            return;
+        }
+        boolean ok = IconWorkshop.pin(this, pkg, label, icon);
+        setStatus(ok ? "Verknüpfung „" + label.trim() + "“ angeheftet."
+                     : "Anheften hat nicht geklappt – bitte noch einmal versuchen.", !ok);
+    }
+
+    /** Play-Protect-Einstellungen öffnen; je nach Gerät über Google Play oder die Sicherheit. */
+    private void openPlayProtect() {
+        String[][] targets = {
+                {"com.google.android.gms", "com.google.android.gms.security.settings.VerifyAppsSettingsActivity"},
+        };
+        for (String[] target : targets) {
+            try {
+                Intent intent = new Intent(Intent.ACTION_MAIN)
+                        .setComponent(new ComponentName(target[0], target[1]))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+        try {
+            startActivity(new Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS));
+        } catch (Exception e) {
+            setStatus("Einstellungen ließen sich nicht öffnen.", true);
+        }
+    }
+
     // ---------------------------------------------------------------- Hilfen
 
     private void showPage(String name) {
         boolean library = "library".equals(name);
+        boolean icons = "icons".equals(name);
+        boolean settingsPage = !library && !icons;
         pageLibrary.setVisibility(library ? View.VISIBLE : View.GONE);
-        pageSettings.setVisibility(library ? View.GONE : View.VISIBLE);
+        pageIcons.setVisibility(icons ? View.VISIBLE : View.GONE);
+        pageSettings.setVisibility(settingsPage ? View.VISIBLE : View.GONE);
         navLibrary.setBackgroundResource(library ? R.drawable.bg_nav_on : R.drawable.bg_nav_off);
-        navSettings.setBackgroundResource(library ? R.drawable.bg_nav_off : R.drawable.bg_nav_on);
+        navIcons.setBackgroundResource(icons ? R.drawable.bg_nav_on : R.drawable.bg_nav_off);
+        navSettings.setBackgroundResource(settingsPage ? R.drawable.bg_nav_on : R.drawable.bg_nav_off);
         navLibrary.setTextColor(Ui.col(this, library ? R.color.text : R.color.muted));
-        navSettings.setTextColor(Ui.col(this, library ? R.color.muted : R.color.text));
+        navIcons.setTextColor(Ui.col(this, icons ? R.color.text : R.color.muted));
+        navSettings.setTextColor(Ui.col(this, settingsPage ? R.color.text : R.color.muted));
     }
 
     private void sendCommand(String cmd) {

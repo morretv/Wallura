@@ -7,12 +7,22 @@
         android:name="android.software.live_wallpaper"
         android:required="false" />
 
+    <!-- Nur die Apps mit Start-Symbol – so braucht die Icon-Werkstatt keine
+         Berechtigung für alle installierten Pakete. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"
-        android:theme="@style/AppTheme">
+        android:theme="@style/AppTheme"
+        android:usesCleartextTraffic="false">
 
         <activity
             android:name=".MainActivity"
