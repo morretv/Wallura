@@ -2,4 +2,9 @@ customtkinter
 pystray
 pywin32
 Pillow
+# Mediensteuerung (Titel, Künstler, Cover, Play/Pause) über Windows SMTC.
+# winsdk deckt Python 3.8–3.12 ab (monolithisch, letzter Stand 1.0.0b10).
+# Ab Python 3.13 gibt es dafür nur noch die per-Namespace-Pakete von PyWinRT.
+winsdk>=1.0.0b10; python_version < "3.13" and sys_platform == "win32"
+winrt-Windows.Media.Control; python_version >= "3.13" and sys_platform == "win32"
 certifi

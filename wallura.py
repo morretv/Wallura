@@ -46,10 +46,18 @@ import win32ui
 import winerror
 from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageTk
 
+# Neue Module: Medien/Akku/Ping, Glas-Helfer, Desktop-Widgets und Notch. Sie liegen
+# bewusst neben wallura.py, damit diese Datei überschaubar bleibt.
+import wallura_glass as glass
+import wallura_widgets as widgets_mod
+from wallura_media import (DAY_CLOCK_HINT, DAY_CLOCK_STYLES, MediaWatcher, PingMonitor,
+                           battery_state, clock_lines)
+from wallura_notch import NotchWindow
+
 # ----------------------------------------------------------------------------- Pfade
 APP_NAME = "Wallura"
 COPYRIGHT = "© 2026 MorreTv. Open Source (MIT)"
-APP_VERSION = "2.2.2"   # wird vom Build / GitHub-Workflow aus dem Release-Tag gesetzt
+APP_VERSION = "2.2.4"   # wird vom Build / GitHub-Workflow aus dem Release-Tag gesetzt
 # GitHub-Repo für automatische Updates ("benutzername/repo"). Dort muss pro Version ein Release
 # mit der Datei Wallura-Setup.exe liegen (Repo bzw. Releases müssen öffentlich sein).
 GITHUB_REPO = "MorreTv/Wallura"
@@ -161,6 +169,18 @@ DESK_FONTS = {
     "Courier New": ("cour.ttf", "courbd.ttf", "Courier New"),
     "Impact": ("impact.ttf", "impact.ttf", "Impact"),
     "Comic Sans MS": ("comic.ttf", "comicbd.ttf", "Comic Sans MS"),
+    "Segoe UI Variable": ("SegUIVar.ttf", "SegUIVar.ttf", "Segoe UI Variable Display"),
+    "Bahnschrift": ("bahnschrift.ttf", "bahnschrift.ttf", "Bahnschrift"),
+    "Cambria": ("cambria.ttc", "cambriab.ttf", "Cambria"),
+    "Candara": ("Candara.ttf", "Candarab.ttf", "Candara"),
+    "Corbel": ("corbel.ttf", "corbelb.ttf", "Corbel"),
+    "Constantia": ("constan.ttf", "constanb.ttf", "Constantia"),
+    "Franklin Gothic": ("framd.ttf", "framd.ttf", "Franklin Gothic Medium"),
+    "Palatino Linotype": ("pala.ttf", "palab.ttf", "Palatino Linotype"),
+    "Rockwell": ("ROCK.TTF", "ROCKB.TTF", "Rockwell"),
+    "Century Gothic": ("GOTHIC.TTF", "GOTHICB.TTF", "Century Gothic"),
+    "Cascadia Mono": ("CascadiaMono.ttf", "CascadiaMono.ttf", "Cascadia Mono"),
+    "Gabriola": ("Gabriola.ttf", "Gabriola.ttf", "Gabriola"),
 }
 # Farben für das App-Symbol (Fenster, Infobereich und schwebende Taskleiste).
 ICON_STYLES = {
@@ -173,7 +193,46 @@ ICON_STYLES = {
 }
 # Formen der schwebenden Taskleiste.
 BAR_STYLES = ("Blase", "Leiste", "Kreis")
+BAR_SIDES = ("Aus", "Links", "Rechts")
 BAR_KEY = "#010203"   # Schlüsselfarbe: wird als transparente Fensterfarbe gesetzt
+# Neue Funktionen (Notch, Widgets, Seiten-Taskleiste) laufen über dasselbe Premium-Merkmal
+# wie „Eigener Desktop“. False = für alle frei, True = nur Premium/Admin.
+NEW_FEATURES_PREMIUM = False
+# Fertige Looks („Pick a look“) – nur Darstellung, nie Konten, Pfade oder Tokens.
+LOOKS = {
+    "Standard": {
+        "icon": "Blau",
+        "bar": {"style": "Blase", "side": "Aus", "media": True, "status": True, "apps": True},
+        "notch": {"on": False},
+        "widgets": {"music": True, "battery": True, "ping": False, "clock_style": "Gestapelt"},
+        "desk": {"pos": "Unten links", "color": "Weiß", "font": "Segoe UI", "size": 72},
+        "clock_24h": True,
+    },
+    "Mitternacht": {
+        "icon": "Anthrazit",
+        "bar": {"style": "Leiste", "side": "Aus", "media": True, "status": True, "apps": True},
+        "notch": {"on": True},
+        "widgets": {"music": True, "battery": True, "ping": True, "clock_style": "Gestapelt"},
+        "desk": {"pos": "Unten rechts", "color": "Weiß", "font": "Segoe UI Light", "size": 82},
+        "clock_24h": True,
+    },
+    "Neon": {
+        "icon": "Neon",
+        "bar": {"style": "Blase", "side": "Aus", "media": True, "status": True, "apps": True},
+        "notch": {"on": True},
+        "widgets": {"music": True, "battery": False, "ping": True, "clock_style": "Uhr groß"},
+        "desk": {"pos": "Unten mitte", "color": "Rosé", "font": "Bahnschrift", "size": 96},
+        "clock_24h": True,
+    },
+    "Ruhig": {
+        "icon": "Mint",
+        "bar": {"style": "Kreis", "side": "Aus", "media": False, "status": False, "apps": False},
+        "notch": {"on": False},
+        "widgets": {"music": False, "battery": True, "ping": False, "clock_style": "Nur Uhrzeit"},
+        "desk": {"pos": "Oben links", "color": "Weiß", "font": "Segoe UI Light", "size": 64},
+        "clock_24h": True,
+    },
+}
 DESK_WEEK = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 DESK_MONTH = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August",
               "September", "Oktober", "November", "Dezember")
@@ -219,11 +278,30 @@ DEFAULTS = {
     "bar": {              # eigene Taskleiste (ersetzt die Windows-Taskleiste)
         "on": False,
         "style": "Blase", # Blase, Leiste oder Kreis
+        "side": "Aus",    # Aus, Links oder Rechts: seitliche Taskleiste
         "apps": True,     # Symbole der offenen Programme anzeigen
+        "media": True,    # Mini-Player mit Cover, Titel und Pause
+        "status": True,   # Netzwerk, Lautstärke und Glocke (Klick öffnet Windows)
         "taskbar": True,  # Windows-Taskleiste ausblenden, solange die Leiste läuft
+        "monitor": 0,     # Monitor für die Leiste
         "x": None,        # gemerkte Position (None = unten mittig)
         "y": None,
     },
+    "notch": {            # schwebende Insel oben in der Mitte
+        "on": False,
+        "monitor": 0,
+        "glass": True,    # halbtransparente Fläche mit Rand (Glas-Optik)
+    },
+    "widgets": {          # Anzeigen auf dem Wallpaper (mpv-ASS-Overlay)
+        "music": False,
+        "battery": False,
+        "ping": False,
+        "clock_style": "Gestapelt",
+        "monitors": [],   # leer = alle Monitore, sonst Liste von Monitor-Indizes
+        "ping_host": "1.1.1.1:443",
+        "clock_24h": True,
+    },
+    "look": "Standard",
     "desk": {             # Premium: eigener Desktop mit Uhr/Datum/Text
         "bg": "",         # eigener Hintergrund (Bild/Video), leer = Thema
         "theme": "Anime-Dämmerung",
@@ -358,14 +436,61 @@ def load_config():
     }
     cfg["icon"] = cfg.get("icon") if cfg.get("icon") in ICON_STYLES else DEFAULTS["icon"]
     raw_bar = cfg.get("bar") if isinstance(cfg.get("bar"), dict) else {}
+    try:
+        bar_monitor = max(0, int(raw_bar.get("monitor", 0)))
+    except (TypeError, ValueError):
+        bar_monitor = 0
     cfg["bar"] = {
         "on": _as_bool(raw_bar.get("on"), False),
         "style": raw_bar.get("style") if raw_bar.get("style") in BAR_STYLES else DEFAULTS["bar"]["style"],
+        "side": raw_bar.get("side") if raw_bar.get("side") in BAR_SIDES else DEFAULTS["bar"]["side"],
         "apps": _as_bool(raw_bar.get("apps"), True),
+        "media": _as_bool(raw_bar.get("media"), True),
+        "status": _as_bool(raw_bar.get("status"), True),
         "taskbar": _as_bool(raw_bar.get("taskbar"), True),
+        "monitor": bar_monitor,
         "x": raw_bar.get("x") if isinstance(raw_bar.get("x"), int) else None,
         "y": raw_bar.get("y") if isinstance(raw_bar.get("y"), int) else None,
     }
+    raw_notch = cfg.get("notch") if isinstance(cfg.get("notch"), dict) else {}
+    try:
+        notch_monitor = max(0, int(raw_notch.get("monitor", 0)))
+    except (TypeError, ValueError):
+        notch_monitor = 0
+    cfg["notch"] = {
+        "on": _as_bool(raw_notch.get("on"), False),
+        "monitor": notch_monitor,
+        "glass": _as_bool(raw_notch.get("glass", True), True),
+    }
+    raw_widgets = cfg.get("widgets") if isinstance(cfg.get("widgets"), dict) else {}
+    monitors = raw_widgets.get("monitors")
+    if not isinstance(monitors, list):
+        monitors = []
+    clean_monitors = []
+    for value in monitors:
+        try:
+            index = int(value)
+        except (TypeError, ValueError):
+            continue
+        if index >= 0 and index not in clean_monitors:
+            clean_monitors.append(index)
+    host = raw_widgets.get("ping_host")
+    if not isinstance(host, str) or not host.strip():
+        host = DEFAULTS["widgets"]["ping_host"]
+    else:
+        host = host.strip()[:120]
+    cfg["widgets"] = {
+        "music": _as_bool(raw_widgets.get("music"), False),
+        "battery": _as_bool(raw_widgets.get("battery"), False),
+        "ping": _as_bool(raw_widgets.get("ping"), False),
+        "clock_style": (raw_widgets.get("clock_style")
+                        if raw_widgets.get("clock_style") in DAY_CLOCK_STYLES
+                        else DEFAULTS["widgets"]["clock_style"]),
+        "monitors": clean_monitors,
+        "ping_host": host,
+        "clock_24h": _as_bool(raw_widgets.get("clock_24h", True), True),
+    }
+    cfg["look"] = cfg.get("look") if cfg.get("look") in LOOKS else DEFAULTS["look"]
     cfg["night_id"] = cfg.get("night_id") if isinstance(cfg.get("night_id"), str) else ""
     cfg["last_kind"] = cfg.get("last_kind") if cfg.get("last_kind") in KIND_FILTER else DEFAULTS["last_kind"]
     for key in ("fav_playlist", "quiet_hours", "pause_battery", "random_start", "notify_rotate",
@@ -1443,23 +1568,32 @@ def desk_still_path(desk):
     return None
 
 
-def desk_text_lines(desk, when=None):
-    """-> [(Text, Schriftgröße für 1080p, fett)] – Uhr, Datum und eigener Text."""
+def desk_text_lines(desk, when=None, style="Gestapelt", use_24h=True):
+    """-> [(Text, Schriftgröße für 1080p, fett)] – je nach Day-Clock-Stil.
+
+    Dieselben Stile zeichnet das Live-Overlay in ``DESK_LUA_BODY``; hier entstehen
+    die Zeilen für Vorschau und Export, damit beides gleich aussieht.
+    """
     t = time.localtime() if when is None else when
     size = int(desk.get("size", 72) or 72)
-    out = []
-    if desk.get("clock", True):
-        out.append((time.strftime("%H:%M", t), size, True))
-    sub = max(13, int(size * 0.36))
-    if desk.get("date", True):
-        out.append((f"{DESK_WEEK[t.tm_wday]}, {t.tm_mday}. {DESK_MONTH[t.tm_mon - 1]}", sub, False))
+    clock_on = bool(desk.get("clock", True))
+    date_on = bool(desk.get("date", True))
+    parts = []
+    if clock_on and date_on:
+        parts = clock_lines(style, t, use_24h)
+    elif clock_on:
+        parts = clock_lines("Nur Uhrzeit", t, use_24h)
+    elif date_on:
+        parts = [(f"{DESK_WEEK[t.tm_wday]}, {t.tm_mday}. {DESK_MONTH[t.tm_mon - 1]}", 0.36, False)]
+    out = [(text, max(10, int(size * factor)), bold) for text, factor, bold in parts]
     text = " ".join(str(desk.get("text") or "").split())[:80]
     if text:
-        out.append((text, sub, False))
+        out.append((text, max(13, int(size * 0.36)), False))
     return out
 
 
-def render_desk_image(desk, size=(1920, 1080), when=None, still=None):
+def render_desk_image(desk, size=(1920, 1080), when=None, still=None, style="Gestapelt",
+                      use_24h=True):
     """Zeichnet Hintergrund + Overlay als Bild (Vorschau und Export)."""
     W, H = size
     source = still if still is not None else (desk_still_path(desk) or "")
@@ -1475,7 +1609,7 @@ def render_desk_image(desk, size=(1920, 1080), when=None, still=None):
         alpha = int(125 * ((y - start) / max(1, H - start)) ** 1.5)
         sd.line([(0, y), (W, y)], fill=(0, 0, 0, alpha))
     img = Image.alpha_composite(img, scrim)
-    lines = desk_text_lines(desk, when)
+    lines = desk_text_lines(desk, when, style, use_24h)
     if not lines:
         return img.convert("RGB")
     d = ImageDraw.Draw(img)
@@ -1532,18 +1666,54 @@ local function local_parts()
     return os.date("*t")
 end
 
+local function clock_text(t)
+    if CFG.h24 ~= false then
+        return string.format("%02d:%02d", t.hour, t.min)
+    end
+    local h = t.hour % 12
+    if h == 0 then h = 12 end
+    return string.format("%d:%02d %s", h, t.min, (t.hour < 12) and "AM" or "PM")
+end
+
+-- Day-Clock-Stile: Wochentag, Datum und Uhrzeit in drei Zeilen oder kompakt.
+local function lua_clock_lines(t, sub)
+    local out = {}
+    local wd = WEEK[t.wday] or ""
+    local day = string.format("%d. %s", t.day, MONTH[t.month] or "")
+    local long = wd .. ", " .. day
+    local style = CFG.style or "Gestapelt"
+    if not CFG.clock and not CFG.date then
+        return out
+    end
+    if not CFG.clock then
+        out[#out + 1] = {long, sub, false}
+        return out
+    end
+    if not CFG.date then
+        out[#out + 1] = {clock_text(t), CFG.size, true}
+        return out
+    end
+    if style == "Uhr groß" then
+        out[#out + 1] = {clock_text(t), CFG.size, true}
+        out[#out + 1] = {long, sub, false}
+    elseif style == "Kompakt" then
+        out[#out + 1] = {clock_text(t) .. "  ·  " .. long,
+                         math.max(20, math.floor(CFG.size * 0.62)), true}
+    elseif style == "Nur Uhrzeit" then
+        out[#out + 1] = {clock_text(t), CFG.size, true}
+    else
+        out[#out + 1] = {wd, sub, false}
+        out[#out + 1] = {day, math.floor(CFG.size * 0.44), true}
+        out[#out + 1] = {clock_text(t), CFG.size, true}
+    end
+    return out
+end
+
 local function draw()
     local t = local_parts()
     local scale = CFG.h / 1080
-    local lines = {}
-    if CFG.clock then
-        lines[#lines + 1] = {string.format("%02d:%02d", t.hour, t.min), CFG.size, true}
-    end
-    local sub = math.max(13, math.floor(CFG.size * 0.36))
-    if CFG.date then
-        lines[#lines + 1] = {string.format("%s, %d. %s", WEEK[t.wday] or "", t.day, MONTH[t.month] or ""),
-                             sub, false}
-    end
+    local sub = math.max(13, math.floor(CFG.size * 0.34))
+    local lines = lua_clock_lines(t, sub)
     if CFG.text ~= "" then
         lines[#lines + 1] = {esc(CFG.text), sub, false}
     end
@@ -1619,7 +1789,7 @@ def desk_lua_string(value):
     return '"' + "".join(out) + '"'
 
 
-def desk_lua_source(desk, w, h):
+def desk_lua_source(desk, w, h, style="Gestapelt", use_24h=True):
     cfg = {
         "clock": bool(desk.get("clock", True)),
         "date": bool(desk.get("date", True)),
@@ -1629,6 +1799,8 @@ def desk_lua_source(desk, w, h):
         "font": DESK_FONTS.get(desk.get("font"), DESK_FONTS[DEFAULTS["desk"]["font"]])[2],
         "offset": desk_utc_offset(),
         "size": int(desk.get("size", 72) or 72),
+        "style": style if style in DAY_CLOCK_STYLES else "Gestapelt",
+        "h24": bool(use_24h),
         "w": int(w),
         "h": int(h),
     }
@@ -1638,11 +1810,11 @@ def desk_lua_source(desk, w, h):
     return header + "\n" + DESK_LUA_BODY
 
 
-def desk_script(desk, w, h):
+def desk_script(desk, w, h, style="Gestapelt", use_24h=True):
     """Schreibt das Overlay-Skript für genau diese Monitor-Auflösung (mpv liest es beim Start)."""
     try:
         path = DATA_DIR / f"desk_{int(w)}x{int(h)}.lua"
-        source = desk_lua_source(desk, w, h)
+        source = desk_lua_source(desk, w, h, style, use_24h)
         if not path.exists() or path.read_text(encoding="utf-8") != source:
             path.write_text(source, encoding="utf-8")
         return str(path).replace("\\", "/")
@@ -1683,7 +1855,9 @@ class Player:
             return None
 
     def _desk_args(self, rect):
-        script = desk_script(self.cfg.get("desk") or {}, rect[2], rect[3])
+        wcfg = self.cfg.get("widgets") if isinstance(self.cfg.get("widgets"), dict) else {}
+        script = desk_script(self.cfg.get("desk") or {}, rect[2], rect[3],
+                             wcfg.get("clock_style", "Gestapelt"), wcfg.get("clock_24h", True))
         if not script:
             return []
         # level 1: eigene osd-overlays werden gezeichnet, mpv blendet aber
@@ -1702,7 +1876,10 @@ class Player:
         vol = int(self.cfg.get("volume", 0))
         audio = vol > 0
         fit = self.cfg.get("fit", "cover")
-        base = [mpv, "--no-config", "--force-window=immediate", "--no-border", "--no-osc", "--osd-level=0",
+        # osd-level 1 zeichnet die eigenen Overlays (Widgets); ohne Widgets bleibt es aus.
+        osd_level = "1" if self._widgets_on() else "0"
+        base = [mpv, "--no-config", "--force-window=immediate", "--no-border", "--no-osc",
+                f"--osd-level={osd_level}",
                 "--no-input-default-bindings", "--window-dragging=no", "--input-cursor=no", "--loop-file=inf", "--keep-open=yes",
                 "--image-display-duration=inf", "--stop-screensaver=no", "--hwdec=auto-safe",
                 "--audio-display=no", "--scale=bilinear", "--cscale=bilinear", "--dscale=bilinear", "--dither=no",
@@ -1749,6 +1926,34 @@ class Player:
                 f.write((json.dumps({"command": command}) + "\n").encode("utf-8"))
         except OSError:
             pass
+
+    def _widgets_on(self):
+        widgets = self.cfg.get("widgets") if isinstance(self.cfg.get("widgets"), dict) else {}
+        return any(widgets.get(key) for key in ("music", "battery", "ping"))
+
+    def set_osd_level(self, level):
+        """osd-level zur Laufzeit umschalten (Widgets/Desk brauchen 1, sonst 0)."""
+        for inst in list(self.instances.values()):
+            self._ipc(inst, ["set_property", "osd-level", int(level)])
+
+    def set_overlay(self, idx, events, width=1920, height=1080):
+        """Widget-Overlay eines Monitors setzen (id 28, mpv-ASS). Leere Liste = ausblenden.
+
+        Die Zeilen kommen fertig aus wallura_widgets.build_widget_events(); mpv zeichnet
+        sie in den Videoframe – kein zusätzliches Fenster, kein Fokusklau.
+        """
+        inst = self.instances.get(idx)
+        if inst is None:
+            return
+        # mpv erwartet benannte Argumente als JSON-Objekt im ``command``-Feld
+        # ({"command": {"name": ...}}), nicht als Liste mit Objekt. Die ASS-Zeilen
+        # werden von json.dumps escaped, enthalten also kein echtes \n im IPC-Text.
+        if events:
+            command = {"name": "osd-overlay", "id": widgets_mod.OVL_ID, "format": "ass-events",
+                       "data": "\n".join(events), "res_x": int(width), "res_y": int(height)}
+        else:
+            command = {"name": "osd-overlay", "id": widgets_mod.OVL_ID, "format": "none"}
+        self._ipc(inst, command)
 
     @staticmethod
     def _find_window(proc, deadline):
@@ -2344,6 +2549,7 @@ class FormDialog(ctk.CTkToplevel):
             else:
                 var = ctk.StringVar(value=field.get("value") or "")
                 entry = ctk.CTkEntry(box, textvariable=var, show="•" if field.get("type") == "pw" else "",
+                                     placeholder_text=field.get("placeholder", ""),
                                      height=34, corner_radius=10, fg_color=SURFACE2, border_color=BORDER,
                                      text_color=TEXT, font=ui_font(13))
                 entry.pack(fill="x", padx=20)
@@ -2366,16 +2572,47 @@ class FormDialog(ctk.CTkToplevel):
         self.after(120, self._activate)
 
     def _activate(self):
+        # Fenster nach vorn holen und den Fokus setzen: sonst blieb der Dialog hinter
+        # anderen Fenstern (z. B. der immer sichtbaren Wallura-Taskleiste) und
+        # „Hinzufügen“/„Speichern“ ließ sich nicht anklicken.
+        try:
+            self.attributes("-topmost", True)
+            self.lift()
+            self.focus_force()
+        except Exception:
+            pass
+        try:
+            self.grab_set()
+        except Exception:
+            self.after(180, self._grab)
+        if self._first is not None:
+            try:
+                self._first.focus_set()
+                self._first.select_range(0, "end")
+                self._first.icursor("end")
+            except Exception:
+                pass
+        # customtkinter setzt die Fenster-Alpha erst nach ~200 ms wieder auf 1;
+        # danach noch einmal nach vorn, damit der Dialog wirklich bedienbar ist.
+        self.after(260, self._front)
+
+    def _grab(self):
         try:
             self.grab_set()
         except Exception:
             pass
-        if self._first is not None:
-            self._first.focus_set()
+
+    def _front(self):
+        try:
+            if self.winfo_exists():
+                self.lift()
+                self.focus_force()
+        except Exception:
+            pass
 
     def _center(self, parent):
         self.update_idletasks()
-        w, h = max(400, self.winfo_reqwidth()), self.winfo_reqheight()
+        w, h = max(400, self.winfo_reqwidth()), max(220, self.winfo_reqheight())
         try:
             px, py, pw, ph = parent.winfo_rootx(), parent.winfo_rooty(), parent.winfo_width(), parent.winfo_height()
         except Exception:
@@ -2387,6 +2624,10 @@ class FormDialog(ctk.CTkToplevel):
         self.cancel()
 
     def cancel(self):
+        try:
+            self.attributes("-topmost", False)
+        except Exception:
+            pass
         try:
             self.grab_release()
         except Exception:
@@ -2519,6 +2760,15 @@ class App(ctk.CTk):
         self.update_info = None
         self.update_file = None
         self.player = Player(self.cfg, on_error=lambda m: self.ui(lambda: self.set_status(m, True)))
+        # Desktop-Extras: Medien (SMTC), Akku/Ping und das Widget-Overlay.
+        self.media = MediaWatcher(on_change=self._media_changed)
+        self.ping = PingMonitor(self.cfg["widgets"].get("ping_host", "1.1.1.1:443"))
+        self.widget_overlay = widgets_mod.WidgetOverlay(
+            self.player, lambda: self.cfg, self.media, self.ping, battery_state,
+            lambda: self.is_premium or not NEW_FEATURES_PREMIUM,
+            on_error=lambda m: self.ui(lambda: self.set_status(m, True)))
+        self._notch = None
+        self._extras_job = None
         self.tray = None
         self._closing = False
         self._volume_job = None
@@ -2556,6 +2806,14 @@ class App(ctk.CTk):
         self._taskbar_state = None
         self._apply_icon()
         self._apply_taskbar()
+        # Medien- und Ping-Abfragen laufen in Daemon-Threads und blockieren die UI nie.
+        for worker in (self.media, self.ping):
+            try:
+                worker.start()
+            except Exception:
+                pass
+        self._sync_extras()
+        self._extras_job = self.after(1000, self._extras_tick)
         self.protocol("WM_DELETE_WINDOW", self.hide_to_tray)
         if self._bar_cfg().get("on"):
             self.after(300, lambda: self._show_bar(True))
@@ -3021,6 +3279,99 @@ class App(ctk.CTk):
             "Blendet die System-Taskleiste aus, solange die Wallura-Taskleiste läuft – beim Beenden ist sie wieder da.",
             self.on_bar_taskbar, self._bar_cfg().get("taskbar", True))
         ctk.CTkFrame(look, height=6, fg_color="transparent").pack()
+
+        # Desktop-Extras: Notch, Seiten-Taskbar und Widgets (Anzeige auf dem Wallpaper).
+        monitors = max(1, len(get_monitors()))
+        monitor_labels = [f"Monitor {i + 1}" for i in range(monitors)]
+        widget_monitor_labels = ["Alle Monitore"] + monitor_labels
+        extra = self._section(inner, "Desktop-Extras",
+                              "Notch, Seiten-Taskleiste und Widgets auf dem Wallpaper – alles einzeln "
+                              "und pro Monitor schaltbar.")
+        self.sw_notch = self._switch_row(
+            extra, "Island-Taskbar (Notch)",
+            "Insel oben in der Mitte: klappt zu Musik, Widgets und Schnellzugriff auf.",
+            self.on_notch, self._notch_cfg().get("on"))
+        row = self._row(extra, "Notch-Monitor", "Auf welchem Monitor die Insel erscheint.")
+        self.notch_mon_menu = ctk.CTkOptionMenu(row, values=monitor_labels, width=200,
+                                                command=self.on_notch_monitor, **self._menu_style())
+        notch_index = self._notch_cfg().get("monitor", 0)
+        self.notch_mon_menu.set(monitor_labels[min(max(0, notch_index), monitors - 1)])
+        self.notch_mon_menu.grid(row=0, column=1, sticky="e", padx=(16, 0))
+        row = self._row(extra, "Side-Taskbar",
+                        "Senkrechte Leiste am linken oder rechten Rand statt unten.")
+        self.side_menu = ctk.CTkOptionMenu(row, values=list(BAR_SIDES), width=200,
+                                           command=self.on_bar_side, **self._menu_style())
+        self.side_menu.set(self._bar_cfg().get("side", "Aus"))
+        self.side_menu.grid(row=0, column=1, sticky="e", padx=(16, 0))
+        self.sw_bar_media = self._switch_row(
+            extra, "Mini-Player in der Taskleiste",
+            "Cover, Titel (Tooltip) und Play/Pause direkt in der Leiste.",
+            self.on_bar_media, self._bar_cfg().get("media", True))
+        self.sw_bar_status = self._switch_row(
+            extra, "Netzwerk, Lautstärke, Mitteilungen",
+            "Drei Symbole plus Pfeil für ausgeblendete Symbole – ein Klick öffnet Windows.",
+            self.on_bar_status, self._bar_cfg().get("status", True))
+        row = self._row(extra, "Monitor für die Leiste", "Bottom-Leiste und Side-Taskbar sitzen dort.")
+        self.bar_mon_menu = ctk.CTkOptionMenu(row, values=monitor_labels, width=200,
+                                              command=self.on_bar_monitor, **self._menu_style())
+        bar_index = self._bar_cfg().get("monitor", 0)
+        self.bar_mon_menu.set(monitor_labels[min(max(0, bar_index), monitors - 1)])
+        self.bar_mon_menu.grid(row=0, column=1, sticky="e", padx=(16, 0))
+        self.sw_widget_music = self._switch_row(
+            extra, "Music-Widget", "Glas-Karte mit Schallplatte, Titel, Künstler und Fortschritt.",
+            lambda: self._on_widget("music"), self._widgets_cfg().get("music", False))
+        self.sw_widget_battery = self._switch_row(
+            extra, "Battery-Widget", "Akku-Stand und Ladezustand unten rechts auf dem Wallpaper.",
+            lambda: self._on_widget("battery"), self._widgets_cfg().get("battery", False))
+        self.sw_widget_ping = self._switch_row(
+            extra, "Ping-Widget", "Latenz zum gewählten Host, grün/gelb/rot eingefärbt.",
+            lambda: self._on_widget("ping"), self._widgets_cfg().get("ping", False))
+        row = self._row(extra, "Ping-Ziel", "Host oder Host:Port – Standard 1.1.1.1:443.")
+        self.ping_host_var = ctk.StringVar(value=self._widgets_cfg().get("ping_host", "1.1.1.1:443"))
+        entry = ctk.CTkEntry(row, textvariable=self.ping_host_var, width=200, height=34,
+                             corner_radius=BTN_RADIUS, fg_color=SURFACE2, border_color=BORDER,
+                             border_width=1, text_color=TEXT, font=self._font(12),
+                             placeholder_text="1.1.1.1:443")
+        entry.grid(row=0, column=1, sticky="e", padx=(16, 0))
+        entry.bind("<Return>", lambda e: self.on_ping_host())
+        entry.bind("<FocusOut>", lambda e: self.on_ping_host())
+        row = self._row(extra, "Widgets auf", "Ein Monitor oder alle – pro Monitor schaltbar.")
+        self.widget_mon_menu = ctk.CTkOptionMenu(row, values=widget_monitor_labels, width=200,
+                                                 command=self.on_widget_monitor, **self._menu_style())
+        chosen = self._widgets_cfg().get("monitors") or []
+        self.widget_mon_menu.set(widget_monitor_labels[chosen[0] + 1] if chosen and
+                                 chosen[0] + 1 < len(widget_monitor_labels) else "Alle Monitore")
+        self.widget_mon_menu.grid(row=0, column=1, sticky="e", padx=(16, 0))
+        row = self._row(extra, "Day-Clock-Stil", "Wochentag, Datum und Uhrzeit – drei Zeilen oder kompakt.")
+        self.clock_style_menu = ctk.CTkOptionMenu(row, values=list(DAY_CLOCK_STYLES), width=200,
+                                                  command=self.on_clock_style, **self._menu_style())
+        self.clock_style_menu.set(self._clock_style())
+        self.clock_style_menu.grid(row=0, column=1, sticky="e", padx=(16, 0))
+        self.sw_clock24 = self._switch_row(extra, "24-Stunden-Format", "Aus = 12-Stunden-Format mit AM/PM.",
+                                           self.on_clock24, self._clock_24h())
+        row = self._row(extra, "Pick a look", "Fertige Looks für Leiste, Notch, Widgets und Desk.")
+        self.look_menu = ctk.CTkOptionMenu(row, values=list(LOOKS), width=200,
+                                           command=self.apply_look, **self._menu_style())
+        self.look_menu.set(self.cfg.get("look", "Standard") if self.cfg.get("look") in LOOKS
+                           else "Standard")
+        self.look_menu.grid(row=0, column=1, sticky="e", padx=(16, 0))
+        row = self._row(extra, "Share my setup",
+                        "Exportiert nur die Darstellung als JSON – keine Konten, Tokens oder Pfade.")
+        share = ctk.CTkFrame(row, fg_color="transparent")
+        share.grid(row=0, column=1, sticky="e", padx=(16, 0))
+        self._btn(share, "Exportieren", self.export_setup, "secondary", width=110, height=30,
+                  font=self._font(11)).pack(side="left", padx=(0, 6))
+        self._btn(share, "Laden", self.import_setup, "secondary", width=90, height=30,
+                  font=self._font(11)).pack(side="left")
+        row = self._row(extra, "New wallpaper", "Springt in die Bibliothek – dort Datei oder Link hinzufügen.")
+        self._btn(row, "Zur Bibliothek", lambda: self._show_page("library"), "secondary",
+                  width=150, height=30, font=self._font(11)).grid(row=0, column=1, sticky="e", padx=(16, 0))
+        if not self._extras_allowed():
+            ctk.CTkLabel(extra, text="Notch und Widgets sind Premium-Features (wie „Eigener Desktop“). "
+                                     "Ein Administrator kann dein Konto unter Benutzer freischalten.",
+                         font=self._font(11), text_color=MUTED, anchor="w", justify="left",
+                         wraplength=520).pack(fill="x", padx=18, pady=(0, 10))
+        ctk.CTkFrame(extra, height=6, fg_color="transparent").pack()
 
         # System und Tools & Updates stehen jedem zur Verfügung – auch ohne Konto (Gastmodus).
         sysp = self._section(inner, "System", "Start, Ruhezeiten und Verhalten im Hintergrund.")
@@ -4000,7 +4351,8 @@ class App(ctk.CTk):
         if lbl is None:
             return
         try:
-            img = render_desk_image(self._desk_cfg(), (640, 360), still=still or "")
+            img = render_desk_image(self._desk_cfg(), (640, 360), still=still or "",
+                                    style=self._clock_style(), use_24h=self._clock_24h())
             self._desk_preview_img = ctk.CTkImage(img, size=(640, 360))
             lbl.configure(image=self._desk_preview_img, text="")
         except Exception:
@@ -4128,6 +4480,11 @@ class App(ctk.CTk):
         ctk.CTkSlider(srow, from_=32, to=140, number_of_steps=108, command=self._desk_size, width=150,
                       button_color=ACCENT, button_hover_color=ACCENT_HOVER, progress_color=ACCENT,
                       fg_color=BORDER).pack(side="right")
+        row = self._row(ov, "Day-Clock-Stil", DAY_CLOCK_HINT.get(self._clock_style(), ""))
+        self.desk_style_menu = ctk.CTkOptionMenu(row, values=list(DAY_CLOCK_STYLES), width=210,
+                                                 command=self.on_clock_style, **self._menu_style())
+        self.desk_style_menu.set(self._clock_style())
+        self.desk_style_menu.grid(row=0, column=1, sticky="e", padx=(16, 0))
 
         acts = ctk.CTkFrame(host, fg_color="transparent")
         acts.pack(fill="x", pady=(2, 10))
@@ -4175,7 +4532,8 @@ class App(ctk.CTk):
 
         def work():
             try:
-                render_desk_image(desk, (1920, 1080)).save(path)
+                render_desk_image(desk, (1920, 1080), style=self._clock_style(),
+                                  use_24h=self._clock_24h()).save(path)
             except Exception as e:
                 msg = f"Wallpaper ließ sich nicht erstellen: {e}"
                 self.ui(lambda: self.set_status(msg, True))
@@ -4630,6 +4988,10 @@ class App(ctk.CTk):
         self._volume_job = self._search_job = self._resize_job = None
         self.tools_desc = None  # Zeigt sonst auf ein bereits zerstörtes Label
         for w in self.winfo_children():
+            # Leiste und Notch sind eigene Toplevels – sie bleiben beim Neuaufbau bestehen
+            # und werden unten nur aktualisiert, sonst wären sie nach dem Umbau weg.
+            if isinstance(w, tk.Toplevel):
+                continue
             w.destroy()
         self._last_cols = 0
         self._prev_cols = 0
@@ -4641,6 +5003,7 @@ class App(ctk.CTk):
         self._show_page(page if page in self._pages else "library")
         if self.update_file and self.update_info:
             self._show_update_bar(self.update_info, self.update_file)
+        self._sync_extras()
 
     def change_password(self):
         name = self.user.get("name", GAST)
@@ -4977,15 +5340,38 @@ class App(ctk.CTk):
         except Exception:
             self._taskbar_state = None
 
+    def _bar_is_side(self):
+        return self._bar_cfg().get("side", "Aus") in ("Links", "Rechts")
+
+    def _bar_side_height(self):
+        """Höhe der senkrechten Leiste: Mini-Player, Steuerknöpfe, Symbole, ⌂/✕."""
+        bar = self._bar_cfg()
+        height = 24
+        if bar.get("media", True):
+            height += 84
+        height += 3 * 40
+        if self._bar_apps:
+            height += 10 + len(self._bar_apps) * 36
+        if bar.get("status", True):
+            height += 10 + 4 * 36
+        height += 72
+        return max(200, height)
+
     def _bar_size(self, style=None):
         """Breite und Höhe der Taskleiste – inklusive Platz für die App-Symbole."""
         style = style or self._bar_style or self._bar_cfg().get("style", "Blase")
+        bar = self._bar_cfg()
+        if self._bar_is_side():
+            return 66, self._bar_side_height()
         if style == "Kreis":
             return 68, 68
         box = 32 if style == "Leiste" else 36
         apps = len(self._bar_apps) if self._bar_apps else 0
-        # Grundbreite (3 Steuerknöpfe + ⌂/✕) plus Trennlinie und je 34 px pro Programm-Symbol
-        return 28 + 5 * box + ((18 + apps * 34) if apps else 0), (58 if style == "Blase" else 46)
+        media = (2 * box + 12) if bar.get("media", True) else 0
+        status = (4 * box + 12) if bar.get("status", True) else 0
+        # Grundbreite (5 Steuerknöpfe) + Mini-Player + Infobereich + je 34 px pro Programm
+        return 28 + 5 * box + media + status + ((18 + apps * 34) if apps else 0), \
+            (58 if style == "Blase" else 46)
 
     def _bar_actions(self):
         paused = bool(self.player.paused_manual)
@@ -4994,6 +5380,8 @@ class App(ctk.CTk):
                 ("⏹", "Wallpaper stoppen", self.stop_wallpaper)]
 
     def _build_bar(self, force=False):
+        if self._bar_is_side():
+            return self._build_side_bar(force)
         style = self._bar_cfg().get("style", "Blase")
         if not force and self._bar is not None and self._bar_style == style:
             self._refresh_bar()
@@ -5006,6 +5394,10 @@ class App(ctk.CTk):
         self._bar_labels = []
         self._bar_app_labels = []
         self._bar_icon_refs = []
+        self._hide_bar_tips()
+        self._bar_media_key = None
+        self._bar_media_cover = None
+        self._bar_media_play = None
         w, h = self._bar_size(style)
         try:
             win = tk.Toplevel(self)
@@ -5026,6 +5418,7 @@ class App(ctk.CTk):
             self.set_status(f"Taskleiste ließ sich nicht öffnen: {exc}", True)
             return
         self._bar = win
+        glass.no_activate(win)  # Leiste darf keiner Anwendung den Fokus stehlen
         small = style == "Leiste"
         box = 32 if small else 36
         font = ("Segoe UI Symbol", 13 if small else 15)
@@ -5058,6 +5451,9 @@ class App(ctk.CTk):
                     self._bar_app_labels.append(label)
                     x += 34
                 x += 8
+            if style != "Kreis":
+                x = self._bar_add_media(win, canvas, x, box, h)
+                x = self._bar_add_status(win, canvas, x, box, h)
             for symbol, action in (("⌂", self.show_window), ("✕", self._bar_off)):
                 base = MUTED if symbol == "✕" else TEXT
                 label = tk.Label(win, text=symbol, bg=SURFACE2, fg=base, font=font, cursor="hand2")
@@ -5066,6 +5462,253 @@ class App(ctk.CTk):
                 label.bind("<Leave>", lambda e, lb=label, c=base: lb.configure(fg=c))
                 self._bar_bind(label, action)
                 x += box
+        self._bar_bind(canvas, None)
+        self._place_bar()
+        self._refresh_bar()
+        self._schedule_bar_poll()
+
+    # -- Erweiterungen: Mini-Player und Infobereich ---------------------------
+    def _bar_media_tip(self, widget, text_fn):
+        """Tooltip mit Songtitel – eigenes, nicht aktivierendes Fensterchen."""
+        tip = {"win": None}
+
+        def show(_event=None):
+            if tip["win"] is not None or self._bar is None:
+                return
+            try:
+                win = tk.Toplevel(self)
+                win.overrideredirect(True)
+                win.attributes("-topmost", True)
+                win.configure(bg=SURFACE2)
+                tk.Label(win, text=shorten(text_fn() or "Keine Wiedergabe", 56), bg=SURFACE2,
+                         fg=TEXT, font=("Segoe UI", 9), padx=10, pady=5).pack()
+                glass.no_activate(win)
+                x = widget.winfo_rootx() + widget.winfo_width() // 2 - 90
+                y = widget.winfo_rooty() - 34
+                win.geometry(f"+{max(0, x)}+{max(0, y)}")
+                tip["win"] = win
+            except Exception:
+                tip["win"] = None
+
+        def hide(_event=None):
+            win, tip["win"] = tip["win"], None
+            if win is not None:
+                try:
+                    win.destroy()
+                except Exception:
+                    pass
+
+        widget.bind("<Enter>", show, add="+")
+        widget.bind("<Leave>", hide, add="+")
+        self._bar_tips.append(tip)
+
+    def _hide_bar_tips(self):
+        for tip in getattr(self, "_bar_tips", []) or []:
+            win = tip.get("win")
+            tip["win"] = None
+            if win is not None:
+                try:
+                    win.destroy()
+                except Exception:
+                    pass
+        self._bar_tips = []
+
+    def _toggle_media(self):
+        try:
+            self.media.control("play_pause")
+        except Exception as exc:
+            self.set_status(f"Mediensteuerung: {exc}", True)
+        self.after(350, lambda: self._bar_media_update(self.media.snapshot()))
+
+    def _bar_media_title_text(self):
+        return getattr(self, "_bar_media_title", "") or "Keine Wiedergabe"
+
+    def _bar_add_media(self, win, canvas, x, box, h):
+        if not self._bar_cfg().get("media", True):
+            return x
+        canvas.create_line(x, 10, x, h - 10, fill=BORDER)
+        x += 8
+        size = max(24, box - 6)
+        cover = tk.Label(win, bg=SURFACE2, fg=MUTED, text="♪", bd=0, cursor="hand2",
+                         font=("Segoe UI Symbol", 11))
+        cover.place(x=x, y=(h - size) // 2, width=size, height=size)
+        self._bar_media_cover = cover
+        self._bar_media_tip(cover, self._bar_media_title_text)
+        self._bar_bind(cover, self._toggle_media)
+        x += size + 2
+        play = tk.Label(win, text="▶", bg=SURFACE2, fg=MUTED, cursor="hand2",
+                        font=("Segoe UI Symbol", 13))
+        play.place(x=x, y=(h - box) // 2, width=box - 4, height=box)
+        play.bind("<Enter>", lambda e: play.configure(fg=ACCENT))
+        play.bind("<Leave>", lambda e: play.configure(fg=TEXT))
+        self._bar_bind(play, self._toggle_media)
+        self._bar_media_play = play
+        x += box - 4
+        self._bar_media_update(self.media.snapshot())
+        return x + 6
+
+    def _bar_add_status(self, win, canvas, x, box, h):
+        """Netzwerk, Lautstärke, Mitteilungen und der Pfeil für ausgeblendete Symbole.
+
+        Die Symbole sind reine Anzeige; ein Klick öffnet die passende Windows-Seite.
+        Das Aufklappen des echten Infobereichs ist nur über UI Automation möglich und
+        deshalb bewusst nicht nachgebaut.
+        """
+        if not self._bar_cfg().get("status", True):
+            return x
+        canvas.create_line(x, 10, x, h - 10, fill=BORDER)
+        x += 8
+        entries = (("\uE774", "ms-settings:network"),
+                   ("\uE767", "ms-settings:sound"),
+                   ("\uEA8F", "ms-settings:notifications"),
+                   ("\uE70E", "ms-settings:taskbar"))
+        for glyph, uri in entries:
+            label = tk.Label(win, text=glyph, bg=SURFACE2, fg=TEXT, cursor="hand2",
+                             font=("Segoe MDL2 Assets", 11))
+            label.place(x=x, y=(h - box) // 2, width=box, height=box)
+            label.bind("<Enter>", lambda e, lb=label: lb.configure(fg=ACCENT))
+            label.bind("<Leave>", lambda e, lb=label: lb.configure(fg=TEXT))
+            self._bar_bind(label, lambda u=uri: self._open_uri(u))
+            x += box
+        return x + 4
+
+    def _bar_media_update(self, snap=None):
+        """Cover, Play/Pause und Tooltip an den aktuellen Player anpassen."""
+        snap = snap or (self.media.snapshot() if self.media else {})
+        active = bool(snap.get("active"))
+        self._bar_media_title = (snap.get("title") or "") if active else "Keine Wiedergabe"
+        play = getattr(self, "_bar_media_play", None)
+        cover = getattr(self, "_bar_media_cover", None)
+        if play is not None:
+            try:
+                if play.winfo_exists():
+                    play.configure(text="⏸" if (active and snap.get("playing")) else "▶",
+                                   fg=TEXT if active else MUTED)
+            except Exception:
+                pass
+        if cover is None:
+            return
+        try:
+            if not cover.winfo_exists():
+                return
+        except Exception:
+            return
+        key = (snap.get("title"), snap.get("artist")) if active else None
+        if key != getattr(self, "_bar_media_key", "initial"):
+            self._bar_media_key = key
+            photo = None
+            image = snap.get("cover") if active else None
+            if image is not None:
+                try:
+                    thumb = image.copy()
+                    thumb.thumbnail((32, 32))
+                    photo = ImageTk.PhotoImage(thumb)
+                except Exception:
+                    photo = None
+            self._bar_media_cover_ref = photo
+            try:
+                if photo is not None:
+                    cover.configure(image=photo, text="")
+                else:
+                    cover.configure(image="", text="♪", fg=MUTED,
+                                    font=("Segoe UI Symbol", 11))
+            except Exception:
+                pass
+
+    def _build_side_bar(self, force=False):
+        """Senkrechte Leiste am linken oder rechten Rand (Variante der normalen Leiste)."""
+        side = self._bar_cfg().get("side", "Links")
+        marker = "Side-" + side
+        if not force and self._bar is not None and self._bar_style == marker:
+            self._refresh_bar()
+            return
+        self._destroy_bar()
+        self._bar_style = marker
+        self._bar_apps = dock_windows(8) if self._bar_cfg().get("apps", True) else []
+        alive = {app["pid"] for app in self._bar_apps}
+        self._bar_icons = {pid: img for pid, img in self._bar_icons.items() if pid in alive}
+        self._bar_labels, self._bar_app_labels, self._bar_icon_refs = [], [], []
+        self._bar_media_key = None
+        self._bar_media_cover = None
+        self._bar_media_play = None
+        w, h = self._bar_size("Leiste")
+        try:
+            win = tk.Toplevel(self)
+            win.overrideredirect(True)
+            win.attributes("-topmost", True)
+            try:
+                win.attributes("-transparentcolor", BAR_KEY)
+            except Exception:
+                pass
+            win.configure(bg=BAR_KEY)
+            canvas = tk.Canvas(win, width=w, height=h, bg=BAR_KEY, highlightthickness=0, bd=0)
+            canvas.pack()
+            canvas.create_polygon(round_points(1, 1, w - 1, h - 1, 22), smooth=True,
+                                  fill=SURFACE2, outline=BORDER)
+        except Exception as exc:
+            self._bar = None
+            self.set_status(f"Taskleiste ließ sich nicht öffnen: {exc}", True)
+            return
+        self._bar = win
+        glass.no_activate(win)
+        y = 12
+        if self._bar_cfg().get("media", True):
+            cover = tk.Label(win, text="♪", bg=SURFACE2, fg=MUTED, bd=0, cursor="hand2",
+                             font=("Segoe UI Symbol", 13))
+            cover.place(x=(w - 42) // 2, y=y, width=42, height=42)
+            self._bar_media_cover = cover
+            self._bar_media_tip(cover, self._bar_media_title_text)
+            self._bar_bind(cover, self._toggle_media)
+            play = tk.Label(win, text="▶", bg=SURFACE2, fg=MUTED, cursor="hand2",
+                            font=("Segoe UI Symbol", 13))
+            play.place(x=(w - 34) // 2, y=y + 46, width=34, height=30)
+            play.bind("<Enter>", lambda e: play.configure(fg=ACCENT))
+            play.bind("<Leave>", lambda e: play.configure(fg=TEXT))
+            self._bar_bind(play, self._toggle_media)
+            self._bar_media_play = play
+            y += 84
+        for symbol, _hint, action in self._bar_actions():
+            label = tk.Label(win, text=symbol, bg=SURFACE2, fg=TEXT, cursor="hand2",
+                             font=("Segoe UI Symbol", 15))
+            label.place(x=(w - 34) // 2, y=y, width=34, height=34)
+            label.bind("<Enter>", lambda e, lb=label: lb.configure(fg=ACCENT))
+            label.bind("<Leave>", lambda e, lb=label: lb.configure(fg=TEXT))
+            self._bar_bind(label, action)
+            self._bar_labels.append(label)
+            y += 40
+        for app in self._bar_apps:
+            photo = ImageTk.PhotoImage(self._bar_icon(app))
+            self._bar_icon_refs.append(photo)
+            label = tk.Label(win, image=photo, bg=SURFACE2, bd=0, cursor="hand2")
+            label.place(x=(w - 30) // 2, y=y, width=30, height=30)
+            label.bind("<Enter>", lambda e, lb=label: lb.configure(bg=SURFACE3))
+            label.bind("<Leave>", lambda e, lb=label: lb.configure(bg=SURFACE2))
+            self._bar_bind(label, lambda hwnd=app["hwnd"]: self._bar_switch(hwnd))
+            self._bar_app_labels.append(label)
+            y += 36
+        if self._bar_cfg().get("status", True):
+            y += 10
+            for glyph, uri in (("\uE774", "ms-settings:network"),
+                               ("\uE767", "ms-settings:sound"),
+                               ("\uEA8F", "ms-settings:notifications"),
+                               ("\uE70E", "ms-settings:taskbar")):
+                label = tk.Label(win, text=glyph, bg=SURFACE2, fg=TEXT, cursor="hand2",
+                                 font=("Segoe MDL2 Assets", 12))
+                label.place(x=(w - 34) // 2, y=y, width=34, height=32)
+                label.bind("<Enter>", lambda e, lb=label: lb.configure(fg=ACCENT))
+                label.bind("<Leave>", lambda e, lb=label: lb.configure(fg=TEXT))
+                self._bar_bind(label, lambda u=uri: self._open_uri(u))
+                y += 36
+        y += 10
+        for symbol, action in (("⌂", self.show_window), ("✕", self._bar_off)):
+            base = MUTED if symbol == "✕" else TEXT
+            label = tk.Label(win, text=symbol, bg=SURFACE2, fg=base, cursor="hand2",
+                             font=("Segoe UI Symbol", 14))
+            label.place(x=(w - 34) // 2, y=y, width=34, height=30)
+            label.bind("<Enter>", lambda e, lb=label: lb.configure(fg=ACCENT))
+            label.bind("<Leave>", lambda e, lb=label, c=base: lb.configure(fg=c))
+            self._bar_bind(label, action)
+            y += 34
         self._bar_bind(canvas, None)
         self._place_bar()
         self._refresh_bar()
@@ -5137,10 +5780,22 @@ class App(ctk.CTk):
         w, h = self._bar_size(self._bar_style or "Blase")
         bar = self._bar_cfg()
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        monitors = get_monitors()
+        index = bar.get("monitor", 0)
+        mx, my, mw, mh = (monitors[index]["rect"] if monitors and 0 <= index < len(monitors)
+                          else (0, 0, sw, sh))
         x, y = bar.get("x"), bar.get("y")
+        if self._bar_is_side():
+            side = bar.get("side", "Links")
+            if not isinstance(x, int) or not isinstance(y, int):
+                x = mx + (6 if side == "Links" else mw - w - 6)
+                y = my + max(0, (mh - h) // 2)
+            x, y = max(mx, min(mx + mw - w, x)), max(my, min(my + mh - h, y))
+            self._bar.geometry(f"{w}x{h}+{x}+{y}")
+            return
         if not isinstance(x, int) or not isinstance(y, int):
-            x, y = (sw - w) // 2, sh - h - 12
-        x, y = max(0, min(sw - w, x)), max(0, min(sh - h, y))
+            x, y = mx + max(0, (mw - w) // 2), my + mh - h - 12
+        x, y = max(mx, min(mx + mw - w, x)), max(my, min(my + mh - h, y))
         self._bar.geometry(f"{w}x{h}+{x}+{y}")
 
     def _refresh_bar(self):
@@ -5177,6 +5832,7 @@ class App(ctk.CTk):
             if not win.winfo_exists():
                 return
             win.attributes("-topmost", True)
+            self._bar_media_update(self.media.snapshot() if self.media else {})
             fresh = dock_windows(8) if (self._bar_cfg().get("apps") and self._bar_style != "Kreis") else []
             if [(a["hwnd"], a["title"]) for a in fresh] != [(a["hwnd"], a["title"]) for a in self._bar_apps]:
                 self._build_bar(force=True)
@@ -5201,6 +5857,10 @@ class App(ctk.CTk):
         self._bar_labels = []
         self._bar_app_labels = []
         self._bar_icon_refs = []
+        self._hide_bar_tips()
+        self._bar_media_cover = None
+        self._bar_media_play = None
+        self._bar_media_key = None
         try:
             if self._bar_poll_job:
                 self.after_cancel(self._bar_poll_job)
@@ -5223,6 +5883,323 @@ class App(ctk.CTk):
         except Exception:
             pass
         self.set_status("Taskleiste aus – Windows-Taskleiste ist wieder da.")
+
+    # -- Desktop-Extras: Notch, Widgets, Medien ---------------------------------
+    def _extras_allowed(self):
+        """Notch/Widgets teilen sich das Premium-Merkmal mit „Eigener Desktop“."""
+        return bool(self.is_premium or not NEW_FEATURES_PREMIUM)
+
+    def _require_extras(self):
+        if self._extras_allowed():
+            return True
+        self.set_status("Notch und Widgets sind Premium-Features – ein Administrator kann dein Konto "
+                        "unter Einstellungen → Benutzer freischalten.", True)
+        return False
+
+    def _widgets_cfg(self):
+        widgets = self.cfg.get("widgets")
+        if not isinstance(widgets, dict):
+            widgets = dict(DEFAULTS["widgets"])
+            self.cfg["widgets"] = widgets
+        return widgets
+
+    def _notch_cfg(self):
+        notch = self.cfg.get("notch")
+        if not isinstance(notch, dict):
+            notch = dict(DEFAULTS["notch"])
+            self.cfg["notch"] = notch
+        return notch
+
+    def _clock_style(self):
+        return self._widgets_cfg().get("clock_style", "Gestapelt")
+
+    def _clock_24h(self):
+        return bool(self._widgets_cfg().get("clock_24h", True))
+
+    def _media_changed(self, snap):
+        """Kommt aus dem Medien-Thread – nur die Leiste im UI-Thread anfassen."""
+        self.ui(lambda: self._bar_media_update(snap))
+
+    def _open_uri(self, uri):
+        try:
+            os.startfile(uri)
+        except Exception as exc:
+            self.set_status(f"Ließ sich nicht öffnen: {exc}", True)
+
+    def _sync_extras(self):
+        """Notch, Widget-Overlay und Leiste an die aktuelle Konfiguration anpassen."""
+        allowed = self._extras_allowed()
+        widgets = self._widgets_cfg()
+        try:
+            self.ping.set_target(widgets.get("ping_host") or DEFAULTS["widgets"]["ping_host"])
+        except Exception:
+            pass
+        if allowed and self._notch_cfg().get("on"):
+            if self._notch is None:
+                self._notch = NotchWindow(self, self.cfg, self.media, self.ping, battery_state,
+                                          get_monitors, self._open_uri, self.show_window,
+                                          fullscreen_app_active,
+                                          on_error=lambda m: self.ui(lambda: self.set_status(m, True)),
+                                          version=APP_VERSION)
+            self._notch.set_cfg(self.cfg)
+            self._notch.show()
+        elif self._notch is not None:
+            self._notch.destroy()
+            self._notch = None
+        self.widget_overlay.invalidate()
+        need_widgets = allowed and any(widgets.get(k) for k in ("music", "battery", "ping"))
+        desk_running = DESK_ID in self.cfg.get("assign", {}).values()
+        try:  # laufende mpv-Prozesse mitziehen (sonst bliebe das Overlay unsichtbar)
+            self.player.set_osd_level(1 if (need_widgets or desk_running) else 0)
+        except Exception:
+            pass
+        if self._bar is not None:
+            self._build_bar(force=True)
+
+    def _extras_tick(self):
+        """Ein Takt für alles: Widgets (1×/s) und Notch. Nur Sichtbares wird gezeichnet."""
+        self._extras_job = None
+        if self._closing:
+            return
+        try:
+            self.widget_overlay.tick()
+            if self._notch is not None:
+                self._notch.tick()
+        except Exception:
+            log_exception(*sys.exc_info())
+        self._extras_job = self.after(1000, self._extras_tick)
+
+    def on_notch(self):
+        if not self._require_extras():
+            try:
+                self.sw_notch.deselect()
+            except Exception:
+                pass
+            return
+        self._notch_cfg()["on"] = bool(self.sw_notch.get())
+        save_config(self.cfg)
+        self._sync_extras()
+        self.set_status("Notch an – Klick auf die Insel oben öffnet Musik und Widgets."
+                        if self._notch_cfg()["on"] else "Notch aus.")
+
+    def on_notch_monitor(self, label):
+        index = self._monitor_index(label)
+        if index is None:
+            return
+        self._notch_cfg()["monitor"] = index
+        save_config(self.cfg)
+        self._sync_extras()
+        self.set_status(f"Notch auf {label}.")
+
+    def _monitor_index(self, label):
+        """„Monitor 2“ -> 1; „Alle Monitore“ -> None."""
+        match = re.search(r"(\d+)", str(label))
+        return max(0, int(match.group(1)) - 1) if match else None
+
+    def on_bar_side(self, label):
+        if label not in BAR_SIDES:
+            return
+        self._bar_cfg()["side"] = label
+        self._bar_cfg()["x"] = None  # neue Ausrichtung -> frische Position
+        self._bar_cfg()["y"] = None
+        save_config(self.cfg)
+        if self._bar_cfg().get("on"):
+            self._build_bar(force=True)
+        self.set_status("Taskleiste am Rand: " + label if label != "Aus" else "Taskleiste wieder unten.")
+
+    def on_bar_monitor(self, label):
+        index = self._monitor_index(label)
+        if index is None:
+            return
+        self._bar_cfg()["monitor"] = index
+        self._bar_cfg()["x"] = None  # neue Position auf dem gewählten Monitor
+        self._bar_cfg()["y"] = None
+        save_config(self.cfg)
+        if self._bar_cfg().get("on"):
+            self._build_bar(force=True)
+        self.set_status(f"Taskleiste auf {label}.")
+
+    def on_bar_media(self):
+        self._bar_cfg()["media"] = bool(self.sw_bar_media.get())
+        save_config(self.cfg)
+        if self._bar_cfg().get("on"):
+            self._build_bar(force=True)
+        self.set_status("Mini-Player in der Taskleiste an." if self._bar_cfg()["media"]
+                        else "Mini-Player in der Taskleiste aus.")
+
+    def on_bar_status(self):
+        self._bar_cfg()["status"] = bool(self.sw_bar_status.get())
+        save_config(self.cfg)
+        if self._bar_cfg().get("on"):
+            self._build_bar(force=True)
+        self.set_status("Netzwerk, Lautstärke und Mitteilungen in der Leiste an."
+                        if self._bar_cfg()["status"] else "Infobereich in der Leiste aus.")
+
+    def _on_widget(self, key):
+        if not self._require_extras():
+            return
+        switch = getattr(self, "sw_widget_" + key, None)
+        value = bool(switch.get()) if switch is not None else False
+        self._widgets_cfg()[key] = value
+        save_config(self.cfg)
+        # _sync_extras schaltet auch osd-level um: sonst bliebe das Overlay auf einem
+        # bereits laufenden Wallpaper unsichtbar, bis mpv neu startet.
+        self._sync_extras()
+        self.set_status({"music": "Musik-Widget", "battery": "Akku-Widget", "ping": "Ping-Widget"}
+                        .get(key, "Widget") + (" an." if value else " aus."))
+
+    def on_widget_monitor(self, label):
+        index = self._monitor_index(label)
+        self._widgets_cfg()["monitors"] = [] if index is None else [index]
+        save_config(self.cfg)
+        self.widget_overlay.invalidate()
+        self.set_status("Widgets auf " + label + ".")
+
+    def on_clock_style(self, label):
+        if label not in DAY_CLOCK_STYLES:
+            return
+        self._widgets_cfg()["clock_style"] = label
+        save_config(self.cfg)
+        self.widget_overlay.invalidate()
+        if DESK_ID in self.cfg.get("assign", {}).values():
+            threading.Thread(target=lambda: self.player.apply(self._assign_items(), force=True),
+                             daemon=True).start()
+        self.after(10, self._build_desk_page)
+        self.set_status(f"Day-Clock: {label}.")
+
+    def on_clock24(self):
+        self._widgets_cfg()["clock_24h"] = bool(self.sw_clock24.get())
+        save_config(self.cfg)
+        if DESK_ID in self.cfg.get("assign", {}).values():
+            threading.Thread(target=lambda: self.player.apply(self._assign_items(), force=True),
+                             daemon=True).start()
+        self.set_status("Zeitformat: 24 Stunden." if self._clock_24h() else "Zeitformat: 12 Stunden.")
+
+    def on_ping_host(self):
+        host = " ".join(str(self.ping_host_var.get() or "").split())[:120]
+        if not host:
+            host = DEFAULTS["widgets"]["ping_host"]
+        self._widgets_cfg()["ping_host"] = host
+        save_config(self.cfg)
+        try:
+            self.ping.set_target(host)
+        except Exception:
+            pass
+        self.widget_overlay.invalidate()
+        self.set_status(f"Ping-Ziel: {host}.")
+
+    def apply_look(self, name):
+        """„Pick a look“: nur Darstellung umstellen (Icon, Leiste, Notch, Widgets, Desk)."""
+        look = LOOKS.get(name)
+        if not look:
+            return
+        self.cfg["icon"] = look.get("icon", self.cfg.get("icon", "Blau"))
+        bar = self._bar_cfg()
+        for key, value in (look.get("bar") or {}).items():
+            bar[key] = value
+        self._notch_cfg().update(look.get("notch") or {})
+        self._widgets_cfg().update(look.get("widgets") or {})
+        self._widgets_cfg()["clock_24h"] = bool(look.get("clock_24h", True))
+        desk = self._desk_cfg()
+        for key, value in (look.get("desk") or {}).items():
+            desk[key] = value
+        self.cfg["look"] = name
+        save_config(self.cfg)
+        self._apply_icon()
+        self._sync_extras()
+        self._show_bar(bool(bar.get("on")))
+        self._apply_taskbar()
+        self.widget_overlay.invalidate()
+        self._rebuild_ui()
+        self.set_status(f"Look „{name}“ angewendet.")
+
+    def _setup_payload(self):
+        """Nur Darstellung – nie Konten, Tokens oder Dateipfade (desk.bg bleibt draußen)."""
+        bar = {k: v for k, v in self._bar_cfg().items() if k not in ("x", "y")}
+        desk = {k: self._desk_cfg().get(k) for k in ("theme", "clock", "date", "text", "pos",
+                                                    "color", "font", "size")}
+        return {"wallura_setup": 1, "version": APP_VERSION,
+                "look": self.cfg.get("look", "Standard"), "icon": self.cfg.get("icon", "Blau"),
+                "bar": bar, "notch": dict(self._notch_cfg()),
+                "widgets": dict(self._widgets_cfg()), "desk": desk}
+
+    def export_setup(self):
+        path = filedialog.asksaveasfilename(title="Setup teilen", defaultextension=".json",
+                                            initialfile="wallura-setup.json",
+                                            filetypes=[("JSON", "*.json")])
+        if not path:
+            return
+        try:
+            Path(path).write_text(json.dumps(self._setup_payload(), indent=2, ensure_ascii=False),
+                                  encoding="utf-8")
+            self.set_status("Setup gespeichert – die Datei enthält keine Konten und keine Pfade.")
+        except Exception as exc:
+            self.set_status(f"Setup ließ sich nicht speichern: {exc}", True)
+
+    def import_setup(self):
+        path = filedialog.askopenfilename(title="Setup laden", filetypes=[("JSON", "*.json")])
+        if not path:
+            return
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+        except Exception as exc:
+            self.set_status(f"Datei ist kein gültiges JSON: {exc}", True)
+            return
+        if not isinstance(data, dict) or data.get("wallura_setup") != 1:
+            self.set_status("Das ist keine Wallura-Setup-Datei.", True)
+            return
+        bar = data.get("bar") if isinstance(data.get("bar"), dict) else {}
+        notch = data.get("notch") if isinstance(data.get("notch"), dict) else {}
+        widgets = data.get("widgets") if isinstance(data.get("widgets"), dict) else {}
+        desk = data.get("desk") if isinstance(data.get("desk"), dict) else {}
+        target_bar = self._bar_cfg()
+        for key in ("on", "apps", "media", "status", "taskbar"):
+            if key in bar:
+                target_bar[key] = _as_bool(bar.get(key), target_bar.get(key, True))
+        if bar.get("style") in BAR_STYLES:
+            target_bar["style"] = bar["style"]
+        if bar.get("side") in BAR_SIDES:
+            target_bar["side"] = bar["side"]
+        target_notch = self._notch_cfg()
+        if "on" in notch:
+            target_notch["on"] = _as_bool(notch.get("on"), False)
+        if "glass" in notch:
+            target_notch["glass"] = _as_bool(notch.get("glass"), True)
+        target_widgets = self._widgets_cfg()
+        for key in ("music", "battery", "ping", "clock_24h"):
+            if key in widgets:
+                target_widgets[key] = _as_bool(widgets.get(key), target_widgets.get(key, False))
+        if widgets.get("clock_style") in DAY_CLOCK_STYLES:
+            target_widgets["clock_style"] = widgets["clock_style"]
+        host = widgets.get("ping_host")
+        if isinstance(host, str) and host.strip():
+            target_widgets["ping_host"] = host.strip()[:120]
+        target_desk = self._desk_cfg()
+        for key in ("clock", "date"):
+            if key in desk:
+                target_desk[key] = _as_bool(desk.get(key), True)
+        if desk.get("pos") in DESK_POS:
+            target_desk["pos"] = desk["pos"]
+        if desk.get("color") in DESK_COLORS:
+            target_desk["color"] = desk["color"]
+        if desk.get("font") in DESK_FONTS:
+            target_desk["font"] = desk["font"]
+        try:
+            target_desk["size"] = max(32, min(140, int(desk.get("size", target_desk.get("size", 72)))))
+        except (TypeError, ValueError):
+            pass
+        if isinstance(desk.get("text"), str):
+            target_desk["text"] = " ".join(desk["text"].split())[:80]
+        if data.get("icon") in ICON_STYLES:
+            self.cfg["icon"] = data["icon"]
+        self.cfg["look"] = data.get("look") if data.get("look") in LOOKS else self.cfg.get("look", "Standard")
+        save_config(self.cfg)
+        self._apply_icon()
+        self._sync_extras()
+        self._show_bar(bool(target_bar.get("on")))
+        self._apply_taskbar()
+        self._rebuild_ui()
+        self.set_status("Setup übernommen – Konten und Bibliothek bleiben unverändert.")
 
     # -- Tray
     def _setup_tray(self):
@@ -5260,6 +6237,25 @@ class App(ctk.CTk):
         if self._closing:
             return
         self._closing = True
+        # Erst die Extras (Overlays, Notch, Threads), dann die Player – so bleibt nichts zurück.
+        try:
+            if self._extras_job:
+                self.after_cancel(self._extras_job)
+        except Exception:
+            pass
+        self._extras_job = None
+        try:
+            self.widget_overlay.clear()
+        except Exception:
+            pass
+        if self._notch is not None:
+            self._notch.destroy()
+            self._notch = None
+        for worker in (self.media, self.ping):
+            try:
+                worker.stop()
+            except Exception:
+                pass
         self.player.shutdown()
         try:  # Windows-Taskleiste auf den alten Zustand zurückstellen
             if self._taskbar_state is not None:

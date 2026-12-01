@@ -43,6 +43,45 @@ Optional: `ffmpeg` (`winget install Gyan.FFmpeg`) für Downloads in voller Quali
 - Tray-Icon (Pause, Nächstes, Nächstes Favorit, Zufällig, Stoppen, Beenden), Autostart mit Windows
 - Nach einem mpv-Absturz startet das Wallpaper automatisch neu
 
+## Notch, Taskleiste und Widgets
+
+Oben in der Mitte liegt optional die **Island-Taskleiste (Notch)**: ein schmaler
+Pille-Knopf, der zu einem Panel mit vier Tabs aufklappt – **Musik** (Cover, Titel,
+Künstler, Fortschritt, Zurück/Play/Pause/Weiter), **Widgets** (Akku, Ping, Uhr),
+**Schnellzugriff** (Ordner, Windows-Einstellungen, Sound, Netzwerk, Mitteilungen)
+und **Info**. Der Notch stiehlt keiner Anwendung den Fokus, taucht nicht in Alt+Tab
+auf und versteckt sich bei Vollbild-Apps.
+
+Die **eigene Taskleiste** kann unten schweben oder als **Side-Taskbar** senkrecht am
+linken/rechten Rand sitzen. Neu sind der **Mini-Player** (Cover, Play/Pause, Songtitel
+als Tooltip) und der **Infobereich** mit Netzwerk-, Lautstärke-, Mitteilungs-Symbol und
+dem Pfeil für ausgeblendete Symbole. Diese vier Symbole sind Anzeige; ein Klick öffnet
+die passende Windows-Seite (das Aufklappen des echten Infobereichs ginge nur über
+UI Automation).
+
+Auf dem Wallpaper selbst zeigt das **mpv-ASS-Overlay** (kein zusätzliches Fenster,
+keine Klicks) drei Widgets: **Musik** (Vinyl-Scheibe, Titel, Künstler, Fortschritt),
+**Akku** (Prozent, Ladezustand, Balken) und **Ping** (Latenz, grün/gelb/rot). Dazu
+kommen vier **Day-Clock-Stile** (Gestapelt, Uhr groß, Kompakt, Nur Uhrzeit) mit
+24- oder 12-Stunden-Format. Das Desk-Overlay nutzt weiterhin id 27, die Widgets
+id 28 – beide werden im selben Sekundentakt gezeichnet, Musik nur bei Änderung.
+
+Alles ist unter **Einstellungen → Desktop-Extras** einzeln schaltbar, inklusive
+Monitor-Auswahl für Leiste, Notch und Widgets. **Pick a look** setzt fertige Looks
+(Standard, Mitternacht, Neon, Ruhig). **Share my setup** exportiert und importiert nur
+diese Darstellung als JSON – keine Konten, Tokens oder Dateipfade.
+
+Medien kommen über die Windows-Session-API (SMTC). Dafür steht `winsdk` in
+`requirements.txt` (Python 3.8–3.12); ab Python 3.13 wird stattdessen
+`winrt-Windows.Media.Control` installiert. Fehlt beides oder läuft kein Player,
+bleiben die Anzeigen leer, und die Medientasten (Play/Pause, Weiter, Zurück) wirken
+trotzdem. Der Installer-Build nimmt die Pakete über `--hidden-import` mit.
+
+Hinweis zur Glas-Optik: Echtes Acrylic-Blur ist mit einem tkinter-Canvas nicht
+sichtbar (der Canvas malt deckend darüber). Notch und Leiste nutzen deshalb eine
+halbtransparente Fläche mit feinem Rand; `wallura_glass.py` enthält die
+Windows-Aufrufe für Acrylic und Fensterrundung für Fenster ohne Canvas-Inhalt.
+
 ## Pro Monitor ein eigenes Wallpaper
 
 - Links unter **Monitor** siehst du eine kleine Karte deiner Monitore mit dem jeweils laufenden Wallpaper.

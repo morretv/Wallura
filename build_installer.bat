@@ -32,7 +32,8 @@ py fetch_tools.py
 if errorlevel 1 goto fail
 
 echo [4/5] Wallura.exe bauen ...
-py -m PyInstaller --noconfirm --clean --onedir --windowed --name Wallura --icon wallura.ico --add-data "assets;assets" --collect-all customtkinter --hidden-import pystray._win32 wallura.py
+rem winsdk (SMTC für Titel/Cover) ist nativ und wird dynamisch geladen -> mitnehmen.
+py -m PyInstaller --noconfirm --clean --onedir --windowed --name Wallura --icon wallura.ico --add-data "assets;assets" --collect-all customtkinter --hidden-import pystray._win32 --hidden-import winsdk --collect-submodules winsdk --hidden-import winrt.windows.media.control --hidden-import winrt.windows.storage.streams --hidden-import winrt.windows.foundation --hidden-import winrt.windows.foundation.collections wallura.py
 if errorlevel 1 goto fail
 
 echo [5/5] Installer erstellen ...
