@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B1220" />
+  <meta name="color-scheme" content="dark" />
+  <title>Wallura – Dein Schreibtisch</title>
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Wallura</span>
+      </div>
+      <div class="status" id="status" data-state="offline">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="statusText">Nicht verbunden</span>
+      </div>
+    </header>
+
+    <!-- Kopplung -->
+    <section class="pairing card" id="pairing" hidden>
+      <h1>Mit dem PC verbinden</h1>
+      <p class="muted">
+        Öffne auf dem PC <strong>Einstellungen → Handy-Dashboard</strong> und tippe den
+        sechsstelligen Code ein. Der Code gilt fünf Minuten.
+      </p>
+      <label class="field">
+        <span>Code</span>
+        <input id="pairCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6"
+               placeholder="000000" aria-label="Sechsstelliger Kopplungscode" />
+      </label>
+      <label class="field">
+        <span>Name dieses Geräts</span>
+        <input id="pairName" maxlength="40" placeholder="Mein Handy" autocomplete="off" />
+      </label>
+      <button class="btn primary" id="pairBtn" type="button">Verbinden</button>
+      <p class="hint" id="pairHint" role="status" aria-live="polite"></p>
+      <p class="hint muted">
+        Das Dashboard funktioniert nur im selben Netzwerk wie der PC. Es ist nie aus dem
+        Internet erreichbar.
+      </p>
+    </section>
+
+    <!-- Dashboard -->
+    <main class="dashboard" id="dashboard" hidden>
+      <section class="headline">
+        <div>
+          <h1>Dein Schreibtisch</h1>
+          <p class="muted" id="pcName">Verbunden</p>
+        </div>
+        <div class="profiles" role="group" aria-label="Profil">
+          <button class="chip" type="button" data-profile="Gaming">Gaming</button>
+          <button class="chip" type="button" data-profile="Arbeit">Arbeit</button>
+          <button class="chip is-on" type="button" data-profile="Klassisch">Klassisch</button>
+        </div>
+      </section>
+
+      <div class="grid">
+        <section class="card clock" aria-label="Uhrzeit">
+          <div class="clock-time" id="clock">--:--</div>
+          <div class="clock-date" id="date"></div>
+        </section>
+
+        <section class="card media" id="mediaCard" aria-label="Wiedergabe">
+          <div class="cover" id="cover" aria-hidden="true">
+            <span class="cover-ring"></span>
+          </div>
+          <div class="track">
+            <div class="track-title" id="trackTitle">Keine Wiedergabe</div>
+            <div class="track-artist" id="trackArtist">Starte einen Player auf dem PC</div>
+            <div class="progress" aria-hidden="true"><span id="progressFill"></span></div>
+            <div class="controls">
+              <button class="btn icon" type="button" data-action="media-prev" aria-label="Zurück">
+                <svg viewBox="0 0 24 24"><path d="M7 5v14M19 5l-9 7 9 7z"/></svg>
+              </button>
+              <button class="btn icon play" type="button" data-action="media-playpause" aria-label="Wiedergabe">
+                <svg viewBox="0 0 24 24" id="playIcon"><path d="M8 5l11 7-11 7z"/></svg>
+              </button>
+              <button class="btn icon" type="button" data-action="media-next" aria-label="Weiter">
+                <svg viewBox="0 0 24 24"><path d="M17 5v14M5 5l9 7-9 7z"/></svg>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card shortcuts" aria-label="Verknüpfungen">
+          <h2>Verknüpfungen</h2>
+          <div class="shortcut-row" id="shortcuts"></div>
+        </section>
+
+        <section class="card stats" aria-label="Auslastung">
+          <div class="stat">
+            <span class="stat-label">CPU</span>
+            <div class="bar"><span id="cpuBar"></span></div>
+            <strong id="cpuValue">–</strong>
+          </div>
+          <div class="stat">
+            <span class="stat-label">RAM</span>
+            <div class="bar"><span id="ramBar"></span></div>
+            <strong id="ramValue">–</strong>
+          </div>
+          <p class="muted small" id="ramText"></p>
+        </section>
+      </div>
+
+      <footer class="foot">
+        <button class="link" id="unpairBtn" type="button">Gerät trennen</button>
+        <span class="muted small">Nur im lokalen Netzwerk</span>
+      </footer>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>
