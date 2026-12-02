@@ -48,7 +48,9 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageTk
 
 # Neue Module: Medien/Akku/Ping, Glas-Helfer, Desktop-Widgets und Notch. Sie liegen
 # bewusst neben wallura.py, damit diese Datei überschaubar bleibt.
+import wallura_admin as admin_mod
 import wallura_glass as glass
+import wallura_layout as layout_mod
 import wallura_theme as th
 import wallura_widgets as widgets_mod
 from wallura_media import (DAY_CLOCK_HINT, DAY_CLOCK_STYLES, MediaWatcher, PingMonitor,
@@ -58,7 +60,7 @@ from wallura_notch import NotchWindow
 # ----------------------------------------------------------------------------- Pfade
 APP_NAME = "Wallura"
 COPYRIGHT = "© 2026 MorreTv. Open Source (MIT)"
-APP_VERSION = "2.2.5"   # wird vom Build / GitHub-Workflow aus dem Release-Tag gesetzt
+APP_VERSION = "2.3.0"   # wird vom Build / GitHub-Workflow aus dem Release-Tag gesetzt
 # GitHub-Repo für automatische Updates ("benutzername/repo"). Dort muss pro Version ein Release
 # mit der Datei Wallura-Setup.exe liegen (Repo bzw. Releases müssen öffentlich sein).
 GITHUB_REPO = "MorreTv/Wallura"
@@ -108,7 +110,7 @@ PASSWORD_ROUNDS = 200_000
 MIN_PW_LEN = 4
 USER_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{2,32}$")
 ROLES = {"admin": "Administrator", "user": "Nutzer"}
-ADMIN_NAME = "Admin"   # Besitzerkonto: nur dieses Konto ist von Anfang an Administrator
+ADMIN_NAME = admin_mod.ADMIN_NAME   # einziger Administrator – der Server bestätigt ihn
 GAST = "Gast"
 for _d in (DATA_DIR, LIB_DIR, THUMB_DIR, TOOLS_USER, UPDATE_DIR):
     _d.mkdir(parents=True, exist_ok=True)
@@ -274,7 +276,8 @@ DEFAULTS = {
     "autostart": False,
     "auto_update": True,
     "update_repo": "",    # optional: überschreibt GITHUB_REPO
-    "cloud_token": "",    # Zugang zur Konten-Übersicht (wird beim Freischalten gesetzt)
+    "admin_token": "",    # Administrator-Token (DPAPI-verschlüsselt, nie im Klartext)
+    "appearance": "Glas",  # Glas (Acrylic/gerendert) oder Einfach (schnell)
     "icon": "Blau",      # Farbe des App-Symbols (Fenster, Infobereich, Taskleiste)
     "bar": {              # eigene Taskleiste (ersetzt die Windows-Taskleiste)
         "on": False,
@@ -541,10 +544,11 @@ def load_accounts():
         if not key:
             continue
         name = user.get("name")
+        # Rollen werden NIE aus der Datei übernommen: Administrator ist nur MorreTv,
+        # und das bestätigt allein der Server (siehe wallura_admin.py).
         users[key] = {"name": name if isinstance(name, str) and name.strip() else key,
                       "pw": user["pw"],
-                      "role": ("admin" if user.get("role") == "admin" or key == ADMIN_NAME.lower()
-                               else "user"),
+                      "role": "user",
                       "premium": bool(user.get("premium")),
                       "created": user.get("created") if isinstance(user.get("created"), int) else 0}
     # Kein automatischer Aufstieg zum Administrator: neue Konten bleiben normale Nutzer,
@@ -575,8 +579,13 @@ def create_account(acc, name, pw, role="user"):
         return False, "Name: 2–32 Zeichen, nur Buchstaben, Zahlen, Punkt, _ und -"
     if len(str(pw)) < MIN_PW_LEN:
         return False, f"Das Passwort braucht mindestens {MIN_PW_LEN} Zeichen."
+    if admin_mod.is_reserved(name):
+        return False, (f"„{name}“ ist dem Administrator vorbehalten. Administrator wird man "
+                       f"über die Server-Anmeldung als „{ADMIN_NAME}“, nicht über ein "
+                       "lokales Konto.")
     if name.lower() in acc["users"]:
         return False, "Diesen Benutzernamen gibt es schon."
+    role = "user"  # lokale Konten sind nie Administrator
     if role not in ROLES:
         return False, "Unbekannte Rolle."
     entry = {"name": name, "pw": _hash_password(pw), "role": role, "premium": False,
@@ -697,7 +706,7 @@ def load_session():
     if not user or data.get("fp") != _pw_fingerprint(user):
         clear_session()  # Konto gelöscht oder Passwort geändert -> wieder Anmeldung nötig
         return None
-    return {"name": user.get("name", key), "role": user.get("role", "user"),
+    return {"name": user.get("name", key), "role": "user",
             "premium": bool(user.get("premium"))}
 
 
@@ -833,21 +842,24 @@ def report_account_async(name):
     threading.Thread(target=report_account, args=(name,), daemon=True).start()
 
 
-def fetch_cloud_accounts(token):
-    return _cloud_json("/api/accounts", token=token).get("accounts") or []
+_ADMIN_CLIENT = None
 
 
-def claim_cloud(token):
-    """Erster Administrator übernimmt die Übersicht. -> (ok, Fehlertext)"""
-    try:
-        res = _cloud_json("/api/claim", {"token": token})
-        return bool(res.get("ok")), ""
-    except urllib.error.HTTPError as e:
-        if e.code == 409:
-            return False, "Die Übersicht wurde bereits übernommen. Bitte auf dem PC öffnen, der sie freigeschaltet hat."
-        return False, f"Server-Fehler {e.code}."
-    except Exception as e:
-        return False, cloud_error_text(e, "Server nicht erreichbar")
+def admin_client(cfg=None):
+    """Ein gemeinsamer Admin-Client (Token, DPAPI, Server-Aufrufe)."""
+    global _ADMIN_CLIENT
+    if _ADMIN_CLIENT is None:
+        _ADMIN_CLIENT = admin_mod.AdminClient(CLOUD_URL, cfg if cfg is not None else load_config(),
+                                             save=lambda: save_config(_ADMIN_CLIENT.cfg),
+                                             log=cloud_log)
+    elif cfg is not None:
+        _ADMIN_CLIENT.cfg = cfg
+    return _ADMIN_CLIENT
+
+
+def fetch_cloud_accounts():
+    """Geräteliste aller PCs – nur mit gültigem Administrator-Token."""
+    return admin_client().accounts()
 
 
 # ----------------------------------------------------------------------------- Tools & Helfer
@@ -2523,6 +2535,10 @@ class FormDialog(ctk.CTkToplevel):
         super().__init__(parent)
         self.result = None
         self._vars = {}
+        self._entries = []
+        self._paste_menu = tk.Menu(self, tearoff=0)
+        self._paste_menu.add_command(label="Einfügen", command=self.paste)
+        self._paste_menu.add_command(label="Alles auswählen", command=self._select_all)
         self.title(title)
         self.configure(fg_color=BG)
         self.resizable(False, False)
@@ -2549,11 +2565,31 @@ class FormDialog(ctk.CTkToplevel):
                                   **MENU_STYLE).pack(fill="x", padx=20)
             else:
                 var = ctk.StringVar(value=field.get("value") or "")
-                entry = ctk.CTkEntry(box, textvariable=var, show="•" if field.get("type") == "pw" else "",
-                                     placeholder_text=field.get("placeholder", ""),
-                                     height=34, corner_radius=10, fg_color=SURFACE2, border_color=BORDER,
-                                     text_color=TEXT, font=ui_font(13))
-                entry.pack(fill="x", padx=20)
+                if field.get("paste"):
+                    # Eigene Zeile: Eingabefeld + „Einfügen“. Der Knopf bleibt auch im
+                    # kleinsten Fenster sichtbar, weil beide nebeneinander liegen.
+                    wrap = ctk.CTkFrame(box, fg_color="transparent")
+                    wrap.pack(fill="x", padx=20)
+                    entry = ctk.CTkEntry(wrap, textvariable=var,
+                                         placeholder_text=field.get("placeholder", ""),
+                                         height=34, corner_radius=10, fg_color=SURFACE2,
+                                         border_color=BORDER, text_color=TEXT, font=ui_font(13))
+                    entry.pack(side="left", fill="x", expand=True)
+                    self._paste_btn = ctk.CTkButton(
+                        wrap, text="Einfügen", width=96, height=34, corner_radius=BTN_RADIUS,
+                        fg_color=SURFACE2, hover_color=BORDER, text_color=TEXT, border_width=1,
+                        border_color=BORDER, font=ui_font(12), command=self.paste)
+                    self._paste_btn.pack(side="left", padx=(8, 0))
+                else:
+                    entry = ctk.CTkEntry(box, textvariable=var,
+                                         show="•" if field.get("type") == "pw" else "",
+                                         placeholder_text=field.get("placeholder", ""),
+                                         height=34, corner_radius=10, fg_color=SURFACE2,
+                                         border_color=BORDER, text_color=TEXT, font=ui_font(13))
+                    entry.pack(fill="x", padx=20)
+                entry.bind("<Button-3>", self._paste_context)
+                entry.bind("<Return>", lambda e: self._ok())
+                self._entries.append(entry)
                 if self._first is None:
                     self._first = entry
             self._vars[field["key"]] = var
@@ -2569,6 +2605,10 @@ class FormDialog(ctk.CTkToplevel):
 
         self.bind("<Return>", lambda e: self._ok())
         self.bind("<Escape>", lambda e: self.cancel())
+        # Strg+V funktioniert auch auf deutscher Tastatur; zusätzlich das Rechtsklick-Menü.
+        self.bind("<Control-v>", lambda e: self.paste())
+        self.bind("<Control-V>", lambda e: self.paste())
+        self.bind("<Control-a>", lambda e: self._select_all())
         self._center(parent)
         self.after(120, self._activate)
 
@@ -2611,14 +2651,91 @@ class FormDialog(ctk.CTkToplevel):
         except Exception:
             pass
 
+    def _focused_entry(self):
+        """Das Eingabefeld mit Fokus (tkinter fokussiert das innere Entry) oder das erste."""
+        widget = None
+        try:
+            widget = self.focus_get()
+        except Exception:
+            widget = None
+        for _ in range(3):
+            if widget is None:
+                break
+            if isinstance(widget, ctk.CTkEntry):
+                return widget
+            widget = getattr(widget, "master", None)
+        return self._entries[0] if self._entries else None
+
+    def _clipboard_text(self):
+        try:
+            raw = self.clipboard_get()
+        except tk.TclError:
+            return ""
+        except Exception:
+            return ""
+        # Zeilenumbrüche und doppelte Leerzeichen raus: Links kommen oft aus Chatfenstern.
+        return " ".join(str(raw or "").split())
+
+    def paste(self):
+        text = self._clipboard_text()
+        entry = self._focused_entry()
+        if not text:
+            if entry is not None:
+                try:
+                    entry.focus_set()
+                except Exception:
+                    pass
+            return
+        if entry is None:
+            return
+        try:
+            entry.delete(0, "end")
+            entry.insert(0, text)
+            entry.focus_set()
+            entry.icursor("end")
+        except Exception:
+            pass
+
+    def _select_all(self):
+        entry = self._focused_entry()
+        if entry is None:
+            return
+        try:
+            entry.focus_set()
+            entry.select_range(0, "end")
+            entry.icursor("end")
+        except Exception:
+            pass
+
+    def _paste_context(self, event):
+        entry = self._focused_entry()
+        try:
+            if entry is not None:
+                entry.focus_set()
+            self._paste_menu.tk_popup(event.x_root, event.y_root)
+        except Exception:
+            pass
+        finally:
+            try:
+                self._paste_menu.grab_release()
+            except Exception:
+                pass
+
     def _center(self, parent):
         self.update_idletasks()
-        w, h = max(400, self.winfo_reqwidth()), max(220, self.winfo_reqheight())
+        w = max(440, self.winfo_reqwidth())
+        h = max(240, self.winfo_reqheight())
         try:
             px, py, pw, ph = parent.winfo_rootx(), parent.winfo_rooty(), parent.winfo_width(), parent.winfo_height()
         except Exception:
             px, py, pw, ph = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-        self.geometry(f"{w}x{h}+{px + max(0, (pw - w) // 2)}+{py + max(0, (ph - h) // 3)}")
+        x = px + max(0, (pw - w) // 2)
+        y = py + max(0, (ph - h) // 3)
+        # Nie außerhalb des Bildschirms: sonst läge die Knopfzeile unsichtbar darunter.
+        x = max(0, min(x, self.winfo_screenwidth() - w))
+        y = max(0, min(y, self.winfo_screenheight() - h - 48))
+        self.minsize(w, h)
+        self.geometry(f"{w}x{h}+{x}+{y}")
 
     def _ok(self):
         self.result = {k: v.get() for k, v in self._vars.items()}
@@ -2751,6 +2868,8 @@ class App(ctk.CTk):
             pass
         self.cfg = load_config()
         self._migrate_config()
+        self._admin = admin_client(self.cfg)
+        self._admin_notice = self._migrate_admin()
         self._q = queue.Queue()
         self._resize_job = None
         self._last_cols = 0
@@ -2831,6 +2950,7 @@ class App(ctk.CTk):
         self.protocol("WM_DELETE_WINDOW", self.hide_to_tray)
         if self._bar_cfg().get("on"):
             self.after(300, lambda: self._show_bar(True))
+        self.after(2500, self._refresh_admin_state)
         self.bind("<Configure>", self._on_resize)
         self.after(100, self._poll)
         if start_hidden:
@@ -2851,6 +2971,29 @@ class App(ctk.CTk):
                 break
             time.sleep(10)
         self.ui(self.refresh_library)
+
+    def _migrate_admin(self):
+        """Alte Admin-Rollen und den alten cloud_token entfernen (Daten bleiben)."""
+        changed = False
+        acc = load_accounts()
+        try:
+            raw = json.loads(ACCOUNTS_FILE.read_text(encoding="utf-8")).get("users") or {}
+        except Exception:
+            raw = {}
+        for user in acc["users"].values():
+            user["role"] = "user"
+        if any(isinstance(u, dict) and u.get("role") != "user" for u in raw.values()):
+            changed = True
+            save_accounts(acc)  # Rollen in der Datei wirklich auf „user“ setzen
+        if "cloud_token" in self.cfg:
+            self.cfg.pop("cloud_token", None)
+            save_config(self.cfg)
+            changed = True
+        if self.user.get("role") == "admin":
+            self.user["role"] = "user"
+            changed = True
+        return ("Die frühere Administrator-Rolle auf diesem PC wurde entfernt. Administrator "
+                f"ist nur noch „{ADMIN_NAME}“ über die Server-Anmeldung.") if changed else ""
 
     def _migrate_config(self):
         """Alte Configs (ein Wallpaper für alle) -> Zuordnung pro Monitor."""
@@ -2908,7 +3051,10 @@ class App(ctk.CTk):
     # -- Aufbau
     @property
     def is_admin(self):
-        return self.user.get("role") == "admin"
+        """Administrator ist nur MorreTv – und nur mit gültiger Server-Anmeldung."""
+        admin = getattr(self, "_admin", None)
+        return (admin_mod.is_admin_name(self.user.get("name", ""))
+                and bool(admin is not None and admin.has_token))
 
     @property
     def is_premium(self):
@@ -2922,7 +3068,8 @@ class App(ctk.CTk):
     def _require_admin(self):
         if self.is_admin:
             return True
-        self.set_status("Nur Administratoren dürfen das ändern.", True)
+        self.set_status(f"Nur „{ADMIN_NAME}“ darf das ändern – bitte in den Einstellungen "
+                        "als Administrator anmelden.", True)
         return False
 
     def _font(self, size=13, weight="normal"):
@@ -3203,6 +3350,19 @@ class App(ctk.CTk):
             row = self._row(acc_box, "Passwort ändern", "Für das eigene Konto (aktuelles Passwort nötig).")
             self._btn(row, "Ändern", self.change_password, "secondary", width=130, height=32,
                       font=self._font(12)).grid(row=0, column=1, sticky="e", padx=(16, 0))
+        row = self._row(acc_box, "Administrator",
+                        f"Adminfunktionen gibt es nur mit der Server-Anmeldung als „{ADMIN_NAME}“ – "
+                        "auf jedem PC, jederzeit.")
+        if self._admin.has_token:
+            self._btn(row, "Abmelden", self.admin_logout, "secondary", width=130, height=32,
+                      font=self._font(12)).grid(row=0, column=1, sticky="e", padx=(16, 0))
+        else:
+            self._btn(row, "Anmelden", self.admin_login, "primary", width=130, height=32,
+                      font=self._font(12)).grid(row=0, column=1, sticky="e", padx=(16, 0))
+        if getattr(self, "_admin_notice", ""):
+            ctk.CTkLabel(acc_box, text=self._admin_notice, font=self._font(11), text_color=ACCENT,
+                         anchor="w", justify="left", wraplength=520).pack(fill="x", padx=18,
+                                                                          pady=(0, 8))
         if not self.is_admin:
             ctk.CTkLabel(acc_box, text="System, Tools und Updates sind ohne Konto nutzbar – die "
                                       "Benutzerverwaltung braucht ein Administratorkonto.",
@@ -3435,14 +3595,26 @@ class App(ctk.CTk):
 
             # Konten von allen PCs (fragt den Server im Hintergrund, damit der Start nicht hängt)
             self._cloud_box = self._section(inner, "Konten auf allen PCs",
-                                            "Alle Konten, die auf PCs mit Wallura angelegt wurden.")
+                                            "Alle Konten, die auf PCs mit Wallura angelegt wurden – "
+                                            "nur sichtbar, wenn der Server „MorreTv“ bestätigt hat.")
             row = self._row(self._cloud_box, "Konten-Übersicht",
-                            "Alle Konten, die auf PCs mit Wallura angelegt wurden – nur für Administratoren.")
+                            "Premium, Sperre, Passwort und Löschen wirken auf dem Server und damit "
+                            "auf allen Geräten.")
             self._btn(row, "Aktualisieren", self.refresh_cloud, "secondary", width=130, height=32,
                       font=self._font(12)).grid(row=0, column=1, sticky="e", padx=(16, 0))
-            self._cloud_unlock = self._btn(row, "Freischalten", self.unlock_cloud, "primary", width=130,
-                                           height=32, font=self._font(12))
+            self._cloud_unlock = self._btn(
+                row, "Abmelden" if self._admin.has_token else "Als Administrator anmelden",
+                self.admin_logout if self._admin.has_token else self.admin_login,
+                "secondary" if self._admin.has_token else "primary", width=190, height=32,
+                font=self._font(12))
             self._cloud_unlock.grid(row=0, column=2, sticky="e", padx=(8, 0))
+            if self._admin.has_token:
+                extra = ctk.CTkFrame(self._cloud_box, fg_color="transparent")
+                extra.pack(fill="x", padx=18, pady=(6, 0))
+                self._btn(extra, "Admin-Passwort ändern", self.admin_change_password, "ghost",
+                          width=176, height=28, font=self._font(11)).pack(side="left")
+                self._btn(extra, "Alle Tokens widerrufen", self.admin_revoke_all, "ghost",
+                          width=176, height=28, font=self._font(11)).pack(side="left", padx=(8, 0))
             self._cloud_status = ctk.CTkLabel(self._cloud_box, text="", font=self._font(11), text_color=MUTED,
                                               anchor="w", justify="left", wraplength=520)
             self._cloud_status.pack(fill="x", padx=18)
@@ -4161,16 +4333,23 @@ class App(ctk.CTk):
     def add_link(self):
         res = self._form("Link hinzufügen", [
             {"key": "url", "label": "YouTube-, Video- oder Web-Link", "type": "text",
-             "placeholder": "https://…"},
-        ], "Wallura erkennt YouTube-Links, direkte Videodateien und alles, was yt-dlp kann.", "Hinzufügen")
+             "placeholder": "https://…", "paste": True},
+        ], "Wallura erkennt YouTube-Links, direkte Videodateien und alles, was yt-dlp kann. "
+           "Einfügen geht mit dem Knopf, Strg+V oder Rechtsklick.", "Hinzufügen")
         if res is None:
             return
-        url = (res.get("url") or "").strip()
+        # Leerzeichen/Zeilenumbrüche aus Chats und Adressleisten entfernen.
+        url = " ".join(str(res.get("url") or "").split())
         if not url:
+            self.set_status("Bitte einen Link eingeben oder einfügen.", True)
             return
         if not re.match(r"https?://", url, re.I):
-            self.set_status("Das sieht nicht nach einem Link aus (https://…).", True)
-            return
+            # „youtube.com/watch?v=…“ ist ein Link, nur ohne Schema.
+            if re.match(r"^[\w.-]+\.[A-Za-z]{2,}(/|$)", url) and not os.path.exists(url):
+                url = "https://" + url
+            else:
+                self.set_status("Das sieht nicht nach einem Link aus (https://…).", True)
+                return
         if any(i["src"].strip().lower() == url.lower() for i in self.cfg["items"]):
             self.set_status("Dieser Link ist schon in der Bibliothek.", True)
             return
@@ -4348,8 +4527,7 @@ class App(ctk.CTk):
         if not items:
             self.set_status("Deine Bibliothek ist noch leer – füge zuerst ein Wallpaper hinzu.", True)
             return
-        dlg = LibraryPickerDialog(self, items)
-        dlg.wait_window()
+        dlg = self._modal(LibraryPickerDialog(self, items))
         if dlg.result is None:
             return
         item = dlg.result
@@ -4951,9 +5129,45 @@ class App(ctk.CTk):
             self.set_status(f"Ordner ließ sich nicht öffnen: {e}", True)
 
     # -- Konto & Benutzer
+    def _extras_pause(self, on):
+        """Notch und Taskleiste für einen modalen Dialog ausblenden.
+
+        Beide Fenster sind „immer im Vordergrund“. Bleibt die Insel aufgeklappt,
+        liegt sie über dem Dialog und dessen Knöpfe („Hinzufügen“ beim Link,
+        „Speichern“) lassen sich nicht anklicken – die Klicks landen im Glas.
+        """
+        paused = bool(getattr(self, "_extras_paused", False))
+        if bool(on) == paused:
+            return
+        self._extras_paused = bool(on)
+        notch = getattr(self, "_notch", None)
+        if notch is not None:
+            try:
+                notch.pause(on)
+            except Exception:
+                pass
+        bar = getattr(self, "_bar", None)
+        if bar is not None:
+            try:
+                if on:
+                    bar.withdraw()
+                else:
+                    bar.deiconify()
+                    bar.attributes("-topmost", True)
+            except Exception:
+                pass
+
+    def _modal(self, dialog):
+        """Dialog modal zeigen, solange die Desktop-Extras pausiert sind."""
+        self._extras_pause(True)
+        try:
+            dialog.wait_window()
+        finally:
+            self._extras_pause(False)
+        return dialog
+
     def _form(self, title, fields, subtitle=None, ok_text="Speichern"):
-        d = FormDialog(self, title, fields, subtitle, ok_text)
-        d.wait_window()
+        d = self._modal(FormDialog(self, title, fields, subtitle, ok_text))
         return d.result
 
     def login(self):
@@ -4963,9 +5177,7 @@ class App(ctk.CTk):
         self.show_window()
         self._login_open = True
         try:
-            dlg = LoginDialog(self)
-            dlg.wait_window()
-            res = dlg.result
+            res = self._modal(LoginDialog(self)).result
         finally:
             self._login_open = False
         if not res:
@@ -5032,13 +5244,13 @@ class App(ctk.CTk):
                 return "Die neuen Passwörter sind nicht gleich."
             return None
 
-        dlg = PasswordDialog(self, "Passwort ändern",
-                             "Bestätige zuerst dein aktuelles Passwort und lege dann ein neues fest.",
-                             [{"key": "old", "label": "Aktuelles Passwort"},
-                              {"key": "new", "label": "Neues Passwort"},
-                              {"key": "new2", "label": "Neues Passwort wiederholen"}],
-                             "Passwort speichern", check)
-        dlg.wait_window()
+        dlg = self._modal(PasswordDialog(
+            self, "Passwort ändern",
+            "Bestätige zuerst dein aktuelles Passwort und lege dann ein neues fest.",
+            [{"key": "old", "label": "Aktuelles Passwort"},
+             {"key": "new", "label": "Neues Passwort"},
+             {"key": "new2", "label": "Neues Passwort wiederholen"}],
+            "Passwort speichern", check))
         res = dlg.result
         if res is None:
             return
@@ -5055,14 +5267,12 @@ class App(ctk.CTk):
         res = self._form("Neues Konto", [
             {"key": "name", "label": "Benutzername", "type": "text"},
             {"key": "pw", "label": "Passwort", "type": "pw"},
-            {"key": "role", "label": "Rolle", "type": "menu",
-             "values": [ROLES["user"], ROLES["admin"]], "value": ROLES["user"]},
-        ], "Das Konto kann sich ab sofort bei Wallura anmelden.", "Konto anlegen")
+        ], "Das Konto kann sich ab sofort bei Wallura anmelden. Administrator wird man nur "
+           f"über die Server-Anmeldung als „{ADMIN_NAME}“.", "Konto anlegen")
         if res is None:
             return
-        role = "admin" if res["role"] == ROLES["admin"] else "user"
         self.acc = load_accounts()
-        ok, err = create_account(self.acc, res["name"], res["pw"], role)
+        ok, err = create_account(self.acc, res["name"], res["pw"], "user")
         self.set_status(f"Konto „{res['name'].strip()}“ angelegt." if ok else err, not ok)
         if ok:
             report_account_async(res["name"].strip())
@@ -5082,12 +5292,12 @@ class App(ctk.CTk):
                 return "Die Passwörter sind nicht gleich."
             return None
 
-        dlg = PasswordDialog(self, "Passwort zurücksetzen",
-                             f"Neues Passwort für „{user.get('name', key)}“.",
-                             [{"key": "pw", "label": "Neues Passwort"},
-                              {"key": "pw2", "label": "Neues Passwort wiederholen"}],
-                             "Speichern", check)
-        dlg.wait_window()
+        dlg = self._modal(PasswordDialog(
+            self, "Passwort zurücksetzen",
+            f"Neues Passwort für „{user.get('name', key)}“.",
+            [{"key": "pw", "label": "Neues Passwort"},
+             {"key": "pw2", "label": "Neues Passwort wiederholen"}],
+            "Speichern", check))
         res = dlg.result
         if res is None:
             return
@@ -5095,19 +5305,8 @@ class App(ctk.CTk):
         self.set_status("Passwort geändert." if ok else err, not ok)
 
     def toggle_role(self, key):
-        if not self._require_admin():
-            return
-        if key == str(self.user.get("name", "")).lower():
-            self.set_status("Die eigene Rolle lässt sich nicht ändern.", True)
-            return
-        self.acc = load_accounts()
-        user = self.acc["users"].get(key)
-        if not user:
-            return
-        new_role = "user" if user.get("role") == "admin" else "admin"
-        ok, err = set_role(self.acc, key, new_role)
-        self.set_status(f"„{user.get('name', key)}“ ist jetzt {ROLES[new_role]}." if ok else err, not ok)
-        self._refresh_users()
+        """Entfernt: Rollen vergibt nur noch der Server an „MorreTv“."""
+        self.set_status(f"Administrator ist nur „{ADMIN_NAME}“ – über die Server-Anmeldung.", True)
 
     def toggle_premium(self, key):
         if not self._require_admin():
@@ -5174,74 +5373,224 @@ class App(ctk.CTk):
                     side="left", padx=(8, 0))
             btns = ctk.CTkFrame(row, fg_color="transparent")
             btns.grid(row=0, column=1, sticky="e", padx=10, pady=8)
-            role_text = "Zum Nutzer" if user.get("role") == "admin" else "Zum Admin"
-            self._btn(btns, role_text, lambda k=key: self.toggle_role(k), "ghost", width=104, height=28,
+            # Rollen und Premium werden nicht mehr lokal vergeben: beides kommt vom Server.
+            self._btn(btns, "Premium" if user.get("premium") else "Kein Premium",
+                      lambda k=key: self.toggle_premium(k), "ghost", width=104, height=28,
                       font=self._font(11)).pack(side="left", padx=2)
-            if user.get("role") != "admin":  # Admins sind immer Premium
-                self._btn(btns, "Kein Premium" if user.get("premium") else "Premium",
-                          lambda k=key: self.toggle_premium(k), "ghost", width=104, height=28,
-                          font=self._font(11)).pack(side="left", padx=2)
             self._btn(btns, "Passwort", lambda k=key: self.reset_user_password(k), "ghost", width=88,
                       height=28, font=self._font(11)).pack(side="left", padx=2)
             self._btn(btns, "Löschen", lambda k=key: self.remove_user(k), "danger", width=84, height=28,
                       font=self._font(11)).pack(side="left", padx=2)
 
-    # -- Konten auf allen PCs
+    # -- Administrator und Konten auf allen PCs
     def refresh_cloud(self):
         if not self.is_admin:
             return
-        token = self.cfg.get("cloud_token") or ""
-        if not token:
-            self._cloud_unlock.grid(row=0, column=2, sticky="e", padx=(8, 0))
-            self._cloud_status.configure(text="Noch nicht freigeschaltet: einmal das Passwort dieses "
-                                              "Administratorkontos eingeben, danach bleibt die Übersicht offen.")
+        if not self._admin.has_token:
+            self._cloud_status.configure(
+                text=f"Adminfunktionen brauchen die Anmeldung als „{ADMIN_NAME}“ über den Server.")
             return
         self._cloud_unlock.grid_remove()
         self._cloud_status.configure(text="Lade Konten …")
 
         def work():
             try:
-                accounts = fetch_cloud_accounts(token)
-            except Exception as e:
-                msg = cloud_error_text(e, "Kontenliste nicht abrufbar")
-                self.ui(lambda: self._cloud_status.configure(text=msg))
+                accounts = fetch_cloud_accounts()
+            except admin_mod.AdminError as exc:
+                message = str(exc)
+                self.ui(lambda: self._cloud_status.configure(text=message))
                 return
             self.ui(lambda: self._render_cloud(accounts))
 
         threading.Thread(target=work, daemon=True).start()
 
-    def unlock_cloud(self):
-        """Übersicht einmalig mit dem Passwort des Administratorkontos freischalten."""
+    def _refresh_admin_state(self):
+        """Premium, Sperre und Token-Stand vom Server holen (Start und alle 3 Minuten)."""
+        try:
+            if self._admin.has_token and not self._admin.check():
+                self.user["role"] = "user"
+                self._admin_notice = "Die Administrator-Anmeldung ist abgelaufen – bitte neu anmelden."
+                self._rebuild_ui()
+            if not self.guest:
+                try:
+                    state = self._admin.status(self.user.get("name", ""), _device_name())
+                except admin_mod.AdminError:
+                    state = {}
+                if state.get("locked"):
+                    self.set_status("Dieses Konto wurde vom Administrator gesperrt.", True)
+                    clear_session()
+                premium = bool(state.get("premium"))
+                if premium != bool(self.user.get("premium")):
+                    self.user["premium"] = premium
+                    self._rebuild_ui()
+        except Exception:
+            pass
+        finally:
+            try:
+                self.after(180000, self._refresh_admin_state)
+            except Exception:
+                pass
+
+    def admin_login(self):
+        """Als MorreTv am Server anmelden – erst danach gibt es Adminfunktionen."""
+        if self._admin.has_token:
+            self.set_status("Bereits als Administrator angemeldet.")
+            return
+        res = self._form("Als Administrator anmelden", [
+            {"key": "name", "label": "Name", "type": "text", "value": ADMIN_NAME},
+            {"key": "pw", "label": "Passwort", "type": "pw"},
+        ], f"Nur „{ADMIN_NAME}“ ist Administrator. Das Passwort wird auf dem Server geprüft "
+           "und auf diesem PC nie gespeichert – nur das Token, verschlüsselt mit DPAPI.",
+            "Anmelden")
+        if res is None:
+            return
+        self.set_status("Prüfe Administrator-Anmeldung …")
+
+        def work():
+            try:
+                self._admin.login(res.get("name") or "", res.get("pw") or "")
+            except admin_mod.AdminError as exc:
+                message = str(exc)
+                self.ui(lambda: self.set_status(message, True))
+                return
+            self.ui(self._admin_logged_in)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _admin_logged_in(self):
+        self.user["role"] = "admin"
+        self._admin_notice = ""
+        save_config(self.cfg)
+        self._rebuild_ui()
+        self.set_status("Als Administrator angemeldet.")
+        self.toast("Administrator angemeldet")
+
+    def admin_logout(self):
+        """Token lokal löschen und auf dem Server widerrufen."""
+        def work():
+            try:
+                self._admin.logout()
+            except admin_mod.AdminError as exc:
+                self._admin.forget()  # auch ohne Server: lokal ist Schluss
+                message = str(exc)
+                self.ui(lambda: self.set_status(message, True))
+                return
+            self.ui(self._admin_logged_out)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _admin_logged_out(self):
+        self.user["role"] = "user"
+        self._admin_notice = ""
+        save_config(self.cfg)
+        self._rebuild_ui()
+        self.set_status("Als Administrator abgemeldet – das Token wurde widerrufen.")
+
+    def admin_revoke_all(self):
         if not self._require_admin():
             return
-        name = self.user.get("name", GAST)
+        if self._form("Alle Anmeldungen widerrufen", [],
+                      "Meldet alle Administrator-Tokens ab – auch auf anderen PCs. Jeder PC muss "
+                      "sich danach neu als MorreTv anmelden.", "Widerrufen") is None:
+            return
+
+        def work():
+            try:
+                self._admin.revoke_tokens()
+            except admin_mod.AdminError as exc:
+                message = str(exc)
+                self.ui(lambda: self.set_status(message, True))
+                return
+            self._admin.forget()
+            self.ui(self._admin_logged_out)
+            self.ui(lambda: self.set_status("Alle Administrator-Tokens wurden widerrufen."))
+
+        if self._form is not None:
+            threading.Thread(target=work, daemon=True).start()
+
+    def admin_change_password(self):
+        if not self._require_admin():
+            return
+        res = self._form("Admin-Passwort ändern", [
+            {"key": "old", "label": "Aktuelles Passwort", "type": "pw"},
+            {"key": "new", "label": "Neues Passwort", "type": "pw"},
+            {"key": "new2", "label": "Neues Passwort wiederholen", "type": "pw"},
+        ], "Das Passwort gilt auf dem Server für alle PCs. Andere Admin-Tokens werden dabei "
+           "abgemeldet, dieser PC bleibt angemeldet.", "Passwort speichern")
+        if res is None:
+            return
+        if len(res.get("new") or "") < 10:
+            self.set_status("Das neue Passwort braucht mindestens 10 Zeichen.", True)
+            return
+        if res.get("new") != res.get("new2"):
+            self.set_status("Die neuen Passwörter sind nicht gleich.", True)
+            return
+        if not self._admin_call(lambda: self._admin.change_password(res.get("old") or "",
+                                                                   res.get("new") or ""),
+                                "Admin-Passwort geändert."):
+            return
+
+    def _admin_call(self, fn, ok_text):
+        try:
+            fn()
+        except admin_mod.AdminError as exc:
+            self.set_status(str(exc), True)
+            return False
+        self.set_status(ok_text)
+        return True
+
+    def admin_premium(self, name, on):
+        if not self._require_admin():
+            return
+        if self._admin_call(lambda: self._admin.set_premium(name, on),
+                            f"„{name}“ ist jetzt {'Premium' if on else 'kein Premium'}."):
+            self.refresh_cloud()
+
+    def admin_lock(self, name, locked):
+        if not self._require_admin():
+            return
+        question = (f"„{name}“ sperren? Das Konto kann sich danach auf keinem Gerät mehr anmelden."
+                    if locked else f"„{name}“ wieder entsperren?")
+        if self._form("Konto sperren" if locked else "Konto entsperren", [], question,
+                      "Sperren" if locked else "Entsperren") is None:
+            return
+        if self._admin_call(lambda: self._admin.set_locked(name, locked),
+                            f"„{name}“ ist jetzt {'gesperrt' if locked else 'entsperrt'}."):
+            self.refresh_cloud()
+
+    def admin_delete(self, name):
+        if not self._require_admin():
+            return
+        if self._form("Konto löschen", [],
+                      f"„{name}“ endgültig vom Server löschen? Sitzungen, Bibliothek und "
+                      "hochgeladene Dateien werden mit entfernt.", "Löschen") is None:
+            return
+        if self._admin_call(lambda: self._admin.delete_account(name),
+                            f"Konto „{name}“ gelöscht."):
+            self.refresh_cloud()
+
+    def admin_reset_password(self, name):
+        if not self._require_admin():
+            return
 
         def check(values):
-            user = find_account(load_accounts(), name)
-            if not user or not _password_ok(values.get("pw", ""), user.get("pw")):
-                return "Das Passwort ist falsch. Bitte noch einmal eingeben."
+            if len(values.get("pw", "")) < MIN_PW_LEN:
+                return f"Das Passwort braucht mindestens {MIN_PW_LEN} Zeichen."
+            if values.get("pw") != values.get("pw2"):
+                return "Die Passwörter sind nicht gleich."
             return None
 
-        dlg = PasswordDialog(self, "Konten-Übersicht freischalten",
-                             "Nur der Administrator sieht die Konten aller PCs. Das Passwort wird nur "
-                             "auf diesem PC geprüft und nicht gespeichert.",
-                             [{"key": "pw", "label": f"Passwort von „{name}“"}],
-                             "Freischalten", check)
-        dlg.wait_window()
+        dlg = self._modal(PasswordDialog(
+            self, "Passwort zurücksetzen",
+            f"Neues Passwort für „{name}“ auf dem Server. Das Konto wird dabei abgemeldet.",
+            [{"key": "pw", "label": "Neues Passwort"},
+             {"key": "pw2", "label": "Neues Passwort wiederholen"}],
+            "Speichern", check))
         res = dlg.result
         if res is None:
             return
-        token = secrets.token_urlsafe(32)
-        ok, err = claim_cloud(token)
-        if not ok:
-            self.set_status(err, True)
-            self._cloud_status.configure(text=err)
-            return
-        self.cfg["cloud_token"] = token
-        save_config(self.cfg)
-        self.set_status("Konten-Übersicht freigeschaltet.")
-        self.toast("Konten-Übersicht freigeschaltet")
-        self.refresh_cloud()
+        self._admin_call(lambda: self._admin.reset_password(name, res["pw"]),
+                         f"Passwort von „{name}“ geändert.")
 
     def _render_cloud(self, accounts):
         for w in self._cloud_rows.winfo_children():
@@ -5249,25 +5598,50 @@ class App(ctk.CTk):
         if not accounts:
             self._cloud_status.configure(text="Noch keine Konten gemeldet.")
             return
-        self._cloud_unlock.grid_remove()
         self._cloud_status.configure(text=f"{len(accounts)} Konto/Konten gemeldet "
                                            "(zuletzt aktive zuerst).")
         for acc in accounts:
+            name = str(acc.get("name") or "?")
+            premium = bool(acc.get("premium"))
+            locked = bool(acc.get("locked"))
             row = ctk.CTkFrame(self._cloud_rows, fg_color=SURFACE2, corner_radius=12,
                                border_width=1, border_color=BORDER)
             row.pack(fill="x", pady=3)
+            row.grid_columnconfigure(0, weight=1)
             info = ctk.CTkFrame(row, fg_color="transparent")
-            info.pack(fill="x", padx=14, pady=8)
-            ctk.CTkLabel(info, text=str(acc.get("name") or "?"), font=self._font(13, "bold"),
-                         text_color=TEXT, anchor="w").pack(anchor="w")
+            info.grid(row=0, column=0, sticky="w", padx=14, pady=8)
+            head = ctk.CTkFrame(info, fg_color="transparent")
+            head.pack(anchor="w")
+            ctk.CTkLabel(head, text=name, font=self._font(13, "bold"), text_color=TEXT,
+                         anchor="w").pack(side="left")
+            if premium:
+                ctk.CTkLabel(head, text="PREMIUM", font=self._font(9, "bold"), fg_color=ACCENT,
+                             text_color=ON_ACCENT, corner_radius=6, height=16,
+                             width=62).pack(side="left", padx=(8, 0))
+            if locked:
+                ctk.CTkLabel(head, text="GESPERRT", font=self._font(9, "bold"),
+                             fg_color="#5a2a2e", text_color=DANGER_TEXT, corner_radius=6,
+                             height=16, width=68).pack(side="left", padx=(6, 0))
             parts = [str(acc.get("platform") or ""), str(acc.get("device") or "")]
             try:
                 parts.append("zuletzt " + time.strftime("%d.%m.%Y %H:%M",
                                                          time.localtime(int(acc.get("last_seen") or 0))))
             except (TypeError, ValueError, OSError):
                 pass
-            ctk.CTkLabel(info, text="  ·  ".join(p for p in parts if p), font=self._font(11),
-                         text_color=MUTED, anchor="w").pack(anchor="w")
+            ctk.CTkLabel(info, text="  ·  ".join(p for p in parts if p) or "unbekannt",
+                         font=self._font(11), text_color=MUTED, anchor="w").pack(anchor="w")
+            btns = ctk.CTkFrame(row, fg_color="transparent")
+            btns.grid(row=0, column=1, sticky="e", padx=10, pady=8)
+            self._btn(btns, "Kein Premium" if premium else "Premium",
+                      lambda n=name, on=not premium: self.admin_premium(n, on),
+                      "ghost", width=104, height=28, font=self._font(11)).pack(side="left", padx=2)
+            self._btn(btns, "Entsperren" if locked else "Sperren",
+                      lambda n=name, on=not locked: self.admin_lock(n, on),
+                      "ghost", width=88, height=28, font=self._font(11)).pack(side="left", padx=2)
+            self._btn(btns, "Passwort", lambda n=name: self.admin_reset_password(n), "ghost",
+                      width=88, height=28, font=self._font(11)).pack(side="left", padx=2)
+            self._btn(btns, "Löschen", lambda n=name: self.admin_delete(n), "danger", width=84,
+                      height=28, font=self._font(11)).pack(side="left", padx=2)
 
     # -- App-Symbol und schwebende Taskleiste
     def _apply_icon(self):
@@ -5825,6 +6199,20 @@ class App(ctk.CTk):
             pass
         self._bar_poll()
 
+    def _layout_rect(self, key, mx, my, mw, mh):
+        """Rechteck eines Overlay-Elements aus dem zentralen Layout (oder None)."""
+        try:
+            scale = max(1.0, float(self.winfo_fpixels("1i")) / 96.0)
+        except Exception:
+            scale = 1.0
+        try:
+            notch = getattr(self, "_notch", None)
+            expanded = bool(notch is not None and getattr(notch, "expanded", False))
+            placed = layout_mod.layout_for(self.cfg, (mx, my, mw, mh), scale, expanded)
+            return placed.get(key)
+        except Exception:
+            return None
+
     def _place_bar(self):
         if self._bar is None:
             return
@@ -5845,6 +6233,11 @@ class App(ctk.CTk):
             self._bar.geometry(f"{w}x{h}+{x}+{y}")
             return
         if not isinstance(x, int) or not isinstance(y, int):
+            # Zentrale Layout-Rechnung: weicht Notch, Desktop-Overlay und Widgets aus.
+            rect = self._layout_rect("bar", mx, my, mw, mh)
+            if rect is not None:
+                self._bar.geometry(f"{w}x{h}+{rect.x}+{rect.y}")
+                return
             x, y = mx + max(0, (mw - w) // 2), my + mh - h - 12
         x, y = max(mx, min(mx + mw - w, x)), max(my, min(my + mh - h, y))
         self._bar.geometry(f"{w}x{h}+{x}+{y}")
