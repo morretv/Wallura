@@ -32,7 +32,7 @@ deinem PC erzeugen (Python 3, keine Zusatzpakete):
 python - <<'EOF'
 import getpass, hashlib, os
 pw = getpass.getpass("Admin-Passwort für MorreTv: ").encode("utf-8")
-rounds = 150_000
+rounds = 100_000
 salt = os.urandom(16)
 digest = hashlib.pbkdf2_hmac("sha256", pw, salt, rounds)
 print(f"pbkdf2-sha256${rounds}${salt.hex()}${digest.hex()}")
@@ -42,12 +42,12 @@ EOF
 Das Ergebnis sieht so aus (Beispiel, **ungültig**):
 
 ```
-pbkdf2-sha256$150000$00112233445566778899aabbccddeeff$<64 Hex-Zeichen>
+pbkdf2-sha256$100000$00112233445566778899aabbccddeeff$<64 Hex-Zeichen>
 ```
 
 Aufbau: `pbkdf2-sha256$<Runden>$<Salt-Hex>$<Hash-Hex>`.
 
-- 150 000 Runden entsprechen dem, was die App auch für Konten nutzt. Die Rundenzahl
+- 100 000 Runden entsprechen dem, was die App auch für Konten nutzt. Die Rundenzahl
   steht im Hash; ein höherer Wert (z. B. 600 000) funktioniert, kostet aber bei jeder
   Anmeldung CPU-Zeit im Worker. Der Hash muss nicht neu erzeugt werden, wenn die
   Rundenzahl später erhöht wird – alte Hashes bleiben gültig.
@@ -73,7 +73,7 @@ npx wrangler secret put ADMIN_PASSWORD_HASH --name wallura-accounts
 committen):
 
 ```
-ADMIN_PASSWORD_HASH=pbkdf2-sha256$150000$...$...
+ADMIN_PASSWORD_HASH=pbkdf2-sha256$100000$...$...
 ```
 
 ## Deployen

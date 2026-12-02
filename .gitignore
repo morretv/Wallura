@@ -189,3 +189,6 @@ android/local.properties
 android/app/build/
 android/build/
 *.apk
+
+# Nie committen: temporäre Ablage für den Admin-Hash
+admin-hash.txt

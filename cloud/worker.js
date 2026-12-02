@@ -17,7 +17,9 @@ const JSON_HEADERS = {
 const NAME_RE = /^[A-Za-z0-9._-]{2,32}$/;
 const PASSWORD_MIN = 6;
 const PASSWORD_MAX = 128;
-const PBKDF2_ROUNDS = 150_000;
+// 100 000 Runden: höhere Werte lehnt die WebCrypto-Implementierung der Laufzeit ab
+// (hashPassword wirft dann). Bestehende Hashes behalten ihre eigene Rundenzahl.
+const PBKDF2_ROUNDS = 100_000;
 const SESSION_DAYS = 180;
 const MAX_ITEMS = 2000;
 const MAX_LIBRARY_BYTES = 512 * 1024;
@@ -383,7 +385,12 @@ async function register(env, request) {
   }
   const exists = await env.DB.prepare("SELECT id FROM users WHERE name = ?1").bind(name).first();
   if (exists) return json({ error: "name_taken" }, 409);
-  const pw = await hashPassword(password);
+  let pw;
+  try {
+    pw = await hashPassword(password);
+  } catch {
+    return json({ error: "hash_failed" }, 500);
+  }
   try {
     // Nie „admin“ o. Ä. – jedes registrierte Konto ist ein normales Konto.
     await env.DB.prepare("INSERT INTO users (name, pw, role, premium, created) VALUES (?1, ?2, 'user', 0, ?3)")
@@ -395,7 +402,13 @@ async function register(env, request) {
   const user = await env.DB.prepare("SELECT id, name, role, premium FROM users WHERE name = ?1")
     .bind(name)
     .first();
-  const token = await createSession(env, user.id);
+  if (!user) return json({ error: "insert_failed" }, 500);
+  let token;
+  try {
+    token = await createSession(env, user.id);
+  } catch {
+    return json({ error: "session_failed" }, 500);
+  }
   return json({ ok: true, token, user: publicUser(user) });
 }
 
