@@ -192,3 +192,11 @@ android/build/
 
 # Nie committen: temporäre Ablage für den Admin-Hash
 admin-hash.txt
+
+# .NET / C#
+bin/
+obj/
+*.user
+*.suo
+TestResults/
+publish/
