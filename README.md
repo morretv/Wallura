@@ -222,3 +222,61 @@ Export der Bibliotheksliste als JSON.
 
 Wallura ist kostenlos und Open Source (MIT-Lizenz), © 2026 MorreTv. Siehe [LICENSE](LICENSE).
 Drittanbieter-Komponenten (customtkinter, pystray, Pillow, pywin32, mpv, yt-dlp) haben ihre eigenen Lizenzen.
+
+---
+
+## Wallura 3.0 (C#/.NET 10)
+
+Ab 3.0 ist die App in C# mit WPF umgesetzt. Der Python-Stand 2.3.0 bleibt als
+`legacy-python` und als Tag `v2-python-final` erhalten.
+
+| Ordner | Inhalt |
+| --- | --- |
+| `src/Wallura.Core` | portabler Kern: Config (inkl. Migration), Layout-Dienst, Updater-Vertrag, Konten/Admin, Namensregeln |
+| `src/Wallura.App` | WPF-Oberfläche, mpv-Einbettung, Glas, Notch, Taskleiste, Widgets, Panel, Handy-Kopplung |
+| `src/Wallura.Phone` | lokaler Handy-Server (Kestrel) + mobile Web-App, standardmäßig aus |
+| `tests/` | xUnit: `OverlayLayoutTests`, Updater, Config, Namen, Handy-Server |
+| `cloud/` | Kontenserver (unverändert, nur `MorreTv` ist Administrator) |
+| `android/` | bestehende Android-App 2.2.5 (eigenständig, **kein** PC-Protokoll) |
+| `docs/` | `FEATURES.md` (Inventur), `UPDATE-CONTRACT.md`, `PORT-STATUS.md` |
+
+### Bauen und testen
+
+```bash
+dotnet build Wallura.sln
+dotnet test Wallura.sln        # 75 Tests
+```
+
+Windows-Installer: `build_installer.bat` → `installer\Wallura-Setup.exe`
+(`dotnet publish` self-contained, Einzeldatei, danach Inno Setup).
+
+### Update von 2.x
+
+Der Vertrag ist unverändert: `Wallura-Setup.exe` am GitHub-Release, Tag
+`vMAJOR.MINOR.PATCH`, stiller Lauf mit `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`,
+Neustart über `Wallura.exe --minimized`. `Wallura.iss` behält bewusst **keine**
+explizite `AppId` (Vorgabe = `AppName`), damit die Installation in-place ersetzt wird.
+Einzelheiten: `docs/UPDATE-CONTRACT.md`.
+
+### Sicherheit
+
+Administrator ist ausschließlich `MorreTv`, und **die Entscheidung trifft allein der
+Server**. Ohne gültiges Admin-Token antwortet jeder Admin-Endpunkt mit `401`; es gibt
+keinen Endpunkt, der einem anderen Konto Adminrechte gibt. Lokale Rollen werden beim
+Laden auf `user` gesetzt, das Admin-Token liegt DPAPI-verschlüsselt (`CurrentUser`).
+Grenze, ehrlich: Wallura ist Open Source – ein manipulierter Client lässt sich nicht
+verhindern, der Server verweigert aber jede Adminaktion ohne Token.
+
+### Handy-Dashboard
+
+Standardmäßig aus. Einschalten in den Einstellungen, dann Kopplungscode und QR-Code
+scannen; das Handy öffnet die mobile Web-App im lokalen Netz. Es gibt **keine**
+Anbindung an die vorhandene APK, weil diese kein PC-Protokoll besitzt.
+Gefährliche Aktionen sind serverseitig auf eine Liste begrenzt, brauchen eine
+Bestätigung und sind rate-limitiert.
+
+### Stand und Grenzen
+
+`docs/PORT-STATUS.md` nennt jede geprüfte und jede **nicht** geprüfte Stelle
+(Optik, mpv-Einbettung, Update-Test, Startzeit). Es wurde noch **kein** Release
+getaggt: Der Update-Test 2.x → 3.0 muss zuerst auf Windows bestanden sein.
