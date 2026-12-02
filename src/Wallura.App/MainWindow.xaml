@@ -1,0 +1,156 @@
+<Window x:Class="Wallura.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Wallura" Height="820" Width="1240"
+        MinHeight="620" MinWidth="880"
+        WindowStyle="None" ResizeMode="CanResize"
+        Background="{StaticResource BgBrush}"
+        Foreground="{StaticResource TextBrush}"
+        WindowStartupLocation="CenterScreen">
+
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="46" ResizeBorderThickness="6"
+                      GlassFrameThickness="0" CornerRadius="0"
+                      UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Titelleiste -->
+        <Grid Grid.Row="0" Height="46" Background="Transparent"
+              MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="18,0,0,0">
+                <Border Width="22" Height="22" CornerRadius="6" Background="{StaticResource AccentBrush}" />
+                <TextBlock Text="Wallura" Margin="10,0,0,0" FontWeight="SemiBold" FontSize="14"
+                           VerticalAlignment="Center" />
+                <Border Style="{StaticResource Chip}" Margin="12,0,0,0" Padding="9,3">
+                    <TextBlock x:Name="VersionChip" Style="{StaticResource Muted}" FontSize="11.5" />
+                </Border>
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                        WindowChrome.IsHitTestVisibleInChrome="True">
+                <Button x:Name="MinimizeButton" Content="&#xE921;" Style="{StaticResource IconButton}"
+                        Click="Minimize_Click" ToolTip="Minimieren" />
+                <Button x:Name="MaximizeButton" Content="&#xE922;" Style="{StaticResource IconButton}"
+                        Click="Maximize_Click" ToolTip="Maximieren" />
+                <Button x:Name="CloseButton" Content="&#xE8BB;" Style="{StaticResource IconButton}"
+                        Click="Close_Click" ToolTip="In den Infobereich" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Inhalt -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="228" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Margin="14,4,10,14" Background="{StaticResource GlassBrush}"
+                    BorderBrush="{StaticResource GlassBorderBrush}" BorderThickness="1"
+                    CornerRadius="{StaticResource RadiusCard}" Padding="10">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Margin="6,6,6,14">
+                        <TextBlock Text="Bibliothek" Style="{StaticResource H2}" FontSize="16" />
+                        <TextBlock x:Name="LibraryCount" Style="{StaticResource Muted}" Margin="0,2,0,0" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="1">
+                        <RadioButton x:Name="NavLibrary" GroupName="Nav" Style="{StaticResource NavButton}"
+                                     Checked="Nav_Checked" Tag="library">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE8FD;" Style="{StaticResource Icon}" Margin="0,0,12,0" />
+                                <TextBlock Text="Wallpaper" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="NavSettings" GroupName="Nav" Style="{StaticResource NavButton}"
+                                     Checked="Nav_Checked" Tag="settings">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE713;" Style="{StaticResource Icon}" Margin="0,0,12,0" />
+                                <TextBlock Text="Einstellungen" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="NavAccount" GroupName="Nav" Style="{StaticResource NavButton}"
+                                     Checked="Nav_Checked" Tag="account">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE77B;" Style="{StaticResource Icon}" Margin="0,0,12,0" />
+                                <TextBlock Text="Konto" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="NavAdmin" GroupName="Nav" Style="{StaticResource NavButton}"
+                                     Checked="Nav_Checked" Tag="admin" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE7EF;" Style="{StaticResource Icon}" Margin="0,0,12,0" />
+                                <TextBlock Text="Übersicht" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="NavInfo" GroupName="Nav" Style="{StaticResource NavButton}"
+                                     Checked="Nav_Checked" Tag="info">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE946;" Style="{StaticResource Icon}" Margin="0,0,12,0" />
+                                <TextBlock Text="Info" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="2" Margin="6,10,6,4">
+                        <Border Style="{StaticResource Separator}" />
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <TextBlock Text="&#xE7F4;" Style="{StaticResource Icon}" FontSize="14"
+                                       Foreground="{StaticResource AccentBrush}" Margin="2,0,8,0" />
+                            <TextBlock x:Name="AdminStateText" Style="{StaticResource Muted}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <Grid Grid.Column="1" Margin="0,4,14,14">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Border x:Name="UpdateBanner" Grid.Row="0" Visibility="Collapsed" Margin="0,0,0,10"
+                        Background="{StaticResource AccentDarkBrush}" CornerRadius="12" Padding="14,10">
+                    <Grid>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="&#xE895;" Style="{StaticResource Icon}"
+                                       Foreground="{StaticResource AccentBrush}" Margin="0,0,10,0" />
+                            <TextBlock x:Name="UpdateText" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button Content="Jetzt installieren" Style="{StaticResource PrimaryButton}"
+                                    Padding="14,6" Click="InstallUpdate_Click" Margin="0,0,8,0" />
+                            <Button Content="Später" Style="{StaticResource GhostButton}" Padding="12,6"
+                                    Click="HideUpdate_Click" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <ContentControl x:Name="PageHost" Grid.Row="1" />
+            </Grid>
+        </Grid>
+
+        <!-- Statusleiste -->
+        <Border Grid.Row="2" Height="34" Background="{StaticResource SurfaceBrush}"
+                BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
+            <Grid Margin="16,0">
+                <TextBlock x:Name="StatusText" Text="Bereit." Style="{StaticResource Muted}"
+                           VerticalAlignment="Center" />
+                <TextBlock x:Name="MpvState" HorizontalAlignment="Right" VerticalAlignment="Center"
+                           Style="{StaticResource Muted}" />
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

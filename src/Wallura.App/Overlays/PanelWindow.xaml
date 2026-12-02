@@ -1,0 +1,42 @@
+<Window x:Class="Wallura.App.Overlays.PanelWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Wallura Panel" Width="720" Height="480"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ShowInTaskbar="False" Topmost="True" ResizeMode="NoResize"
+        ShowActivated="True" WindowStartupLocation="Manual"
+        FontFamily="{StaticResource FontText}">
+
+    <Border Background="#F20B1120" BorderBrush="#1FFFFFFF" BorderThickness="1"
+            CornerRadius="28" ClipToBounds="True">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="40" ShadowDepth="10" Opacity="0.55" Color="#FF000000" />
+        </Border.Effect>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Reiterleiste: reiner Text, aktiver Reiter grün -->
+            <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Hidden"
+                          VerticalScrollBarVisibility="Disabled" Margin="18,14,18,4">
+                <StackPanel x:Name="TabBar" Orientation="Horizontal" />
+            </ScrollViewer>
+
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled" Padding="22,8,22,8">
+                <ContentControl x:Name="TabHost" />
+            </ScrollViewer>
+
+            <Grid Grid.Row="2" Margin="22,0,22,16">
+                <TextBlock x:Name="Hint" Style="{StaticResource Muted}" FontSize="11"
+                           Text="Esc schließt das Panel · Klick daneben ebenfalls" />
+                <TextBlock x:Name="StatusLine" HorizontalAlignment="Right" FontSize="11"
+                           Foreground="{StaticResource AccentBrush}" />
+            </Grid>
+        </Grid>
+    </Border>
+</Window>
