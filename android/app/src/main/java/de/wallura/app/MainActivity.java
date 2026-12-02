@@ -15,6 +15,7 @@ import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -64,6 +65,7 @@ public class MainActivity extends Activity {
     private TextView storageDesc;
     private View pageLibrary;
     private View pageSettings;
+    private Notch notch;
 
     private String version = "";
     private boolean paused;
@@ -94,7 +96,12 @@ public class MainActivity extends Activity {
         pageLibrary = findViewById(R.id.page_library);
         pageSettings = findViewById(R.id.page_settings);
 
-        ((TextView) findViewById(R.id.header_version)).setText("Version " + version);
+        // Notch-Insel und Dock bekommen dasselbe gerenderte Glas wie am Desktop.
+        Glass.apply(findViewById(R.id.dock), Glass.BAR, 26);
+        notch = new Notch(this, (FrameLayout) findViewById(R.id.notch_layer),
+                findViewById(R.id.notch_scrim), findViewById(R.id.dock_title),
+                findViewById(R.id.dock_cover));
+        syncPauseButton();
 
         navLibrary.setOnClickListener(v -> showPage("library"));
         navSettings.setOnClickListener(v -> showPage("settings"));
@@ -103,7 +110,7 @@ public class MainActivity extends Activity {
         findViewById(R.id.btn_next).setOnClickListener(v -> nextWallpaper());
         findViewById(R.id.btn_stop).setOnClickListener(v -> {
             paused = false;
-            btnPause.setText("Pause");
+            syncPauseButton();
             sendCommand(VideoWallpaperService.CMD_STOP);
             refresh();
             setStatus("Gestoppt – „Nächstes“ oder ein Video wählen, um weiterzuspielen.");
@@ -111,7 +118,7 @@ public class MainActivity extends Activity {
         btnPause.setOnClickListener(v -> {
             paused = !paused;
             sendCommand(paused ? VideoWallpaperService.CMD_PAUSE : VideoWallpaperService.CMD_RESUME);
-            btnPause.setText(paused ? "Fortsetzen" : "Pause");
+            syncPauseButton();
             setStatus(paused ? "Pausiert." : "Wallpaper läuft.");
         });
 
@@ -178,6 +185,9 @@ public class MainActivity extends Activity {
         activeName.setText(active == null ? "Keins gewählt" : Library.displayName(this, active));
 
         updateStorageText();
+        if (notch != null) {
+            notch.refresh();
+        }
 
         list.removeAllViews();
         if (filtered.isEmpty()) {
@@ -227,7 +237,7 @@ public class MainActivity extends Activity {
             pick.setOnClickListener(v -> {
                 Library.setActive(this, path);
                 paused = false;
-                btnPause.setText("Pause");
+                syncPauseButton();
                 sendCommand(VideoWallpaperService.CMD_RELOAD);
                 refresh();
                 setStatus("Wallpaper: " + file.getName());
@@ -318,7 +328,7 @@ public class MainActivity extends Activity {
     private void playPick(File pick, String prefix) {
         Library.setActive(this, pick.getAbsolutePath());
         paused = false;
-        btnPause.setText("Pause");
+        syncPauseButton();
         sendCommand(VideoWallpaperService.CMD_RELOAD);
         refresh();
         setStatus(prefix + Library.displayName(this, pick));
@@ -399,7 +409,7 @@ public class MainActivity extends Activity {
         refresh();
     }
 
-    private void pickVideo() {
+    void pickVideo() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("video/*");
@@ -455,7 +465,7 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 Library.setActive(this, dest.getAbsolutePath());
                 paused = false;
-                btnPause.setText("Pause");
+                syncPauseButton();
                 sendCommand(VideoWallpaperService.CMD_RELOAD);
                 refresh();
                 setStatus("Video übernommen – jetzt „Als Live-Wallpaper setzen“.");
@@ -493,7 +503,7 @@ public class MainActivity extends Activity {
         playPick(videos.get(index), "Wallpaper läuft: ");
     }
 
-    private void setAsWallpaper() {
+    void setAsWallpaper() {
         if (Library.videos(this).isEmpty()) {
             setStatus("Erst ein Video hinzufügen.");
             return;
@@ -803,14 +813,14 @@ public class MainActivity extends Activity {
                     Library.deleteAll(this);
                     sendCommand(VideoWallpaperService.CMD_STOP);
                     paused = false;
-                    btnPause.setText("Pause");
+                    syncPauseButton();
                     refresh();
                     setStatus("Alle Videos gelöscht.");
                 })
                 .show();
     }
 
-    private void checkUpdates() {
+    void checkUpdates() {
         setStatus("Suche nach Updates …");
         Updater.check((tag, apkUrl, error) -> {
             if (error != null) {
@@ -831,7 +841,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void openUrl(String url) {
+    void openUrl(String url) {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (Exception e) {
@@ -888,7 +898,7 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private String statsText() {
+    String statsText() {
         int total = Library.videos(this).size();
         int favs = Library.favorites(this).size();
         float mb = Library.totalBytes(this) / (1024f * 1024f);
@@ -1000,9 +1010,65 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    // ---------------------------------------------------------------- Notch
+
+    boolean isPaused() {
+        return paused;
+    }
+
+    private void syncPauseButton() {
+        btnPause.setText(paused ? "▶" : "⏸");
+        btnPause.setContentDescription(paused ? "Fortsetzen" : "Pause");
+    }
+
+    void notchTogglePause() {
+        paused = !paused;
+        sendCommand(paused ? VideoWallpaperService.CMD_PAUSE : VideoWallpaperService.CMD_RESUME);
+        syncPauseButton();
+        setStatus(paused ? "Pausiert." : "Wallpaper läuft.");
+        if (notch != null) {
+            notch.refresh();
+        }
+    }
+
+    void notchNext() {
+        nextWallpaper();
+        if (notch != null) {
+            notch.refresh();
+        }
+    }
+
+    void notchStop() {
+        paused = false;
+        syncPauseButton();
+        sendCommand(VideoWallpaperService.CMD_STOP);
+        refresh();
+        setStatus("Gestoppt – „Nächstes“ oder ein Video wählen, um weiterzuspielen.");
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (notch != null && notch.isExpanded()) {
+            notch.collapse();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (notch != null) {
+            notch.destroy();
+        }
+        super.onDestroy();
+    }
+
     // ---------------------------------------------------------------- Hilfen
 
-    private void showPage(String name) {
+    void showPage(String name) {
+        if (notch != null && notch.isExpanded()) {
+            notch.collapse();
+        }
         boolean library = "library".equals(name);
         pageLibrary.setVisibility(library ? View.VISIBLE : View.GONE);
         pageSettings.setVisibility(library ? View.GONE : View.VISIBLE);
@@ -1027,7 +1093,7 @@ public class MainActivity extends Activity {
         status.setTextColor(Ui.col(this, error ? R.color.status_err : R.color.status_ok));
     }
 
-    private String versionName() {
+    String versionName() {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {

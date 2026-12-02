@@ -49,6 +49,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageTk
 # Neue Module: Medien/Akku/Ping, Glas-Helfer, Desktop-Widgets und Notch. Sie liegen
 # bewusst neben wallura.py, damit diese Datei überschaubar bleibt.
 import wallura_glass as glass
+import wallura_theme as th
 import wallura_widgets as widgets_mod
 from wallura_media import (DAY_CLOCK_HINT, DAY_CLOCK_STYLES, MediaWatcher, PingMonitor,
                            battery_state, clock_lines)
@@ -57,7 +58,7 @@ from wallura_notch import NotchWindow
 # ----------------------------------------------------------------------------- Pfade
 APP_NAME = "Wallura"
 COPYRIGHT = "© 2026 MorreTv. Open Source (MIT)"
-APP_VERSION = "2.2.4"   # wird vom Build / GitHub-Workflow aus dem Release-Tag gesetzt
+APP_VERSION = "2.2.5"   # wird vom Build / GitHub-Workflow aus dem Release-Tag gesetzt
 # GitHub-Repo für automatische Updates ("benutzername/repo"). Dort muss pro Version ein Release
 # mit der Datei Wallura-Setup.exe liegen (Repo bzw. Releases müssen öffentlich sein).
 GITHUB_REPO = "MorreTv/Wallura"
@@ -2795,14 +2796,27 @@ class App(ctk.CTk):
         except Exception:
             self.tray = None  # ohne Tray darf das Schließen das Fenster nicht unerreichbar machen
         self._bar = None
-        self._bar_labels = []
+        self._bar_cv = None
+        self._bar_chrome = None
         self._bar_apps = []
-        self._bar_app_labels = []
         self._bar_icon_refs = []
         self._bar_icons = {}
         self._bar_poll_job = None
         self._bar_style = None
         self._bar_press = None
+        self._bar_moved = 0
+        self._bar_hits = []
+        self._bar_hitmap = {}
+        self._bar_hover_group = None
+        self._bar_action_items = []
+        self._bar_app_marks = []
+        self._bar_media_cover_item = None
+        self._bar_media_play_item = None
+        self._bar_media_ph_item = None
+        self._bar_media_letter_item = None
+        self._bar_media_cover_ref = None
+        self._bar_media_key = None
+        self._bar_media_title = ""
         self._taskbar_state = None
         self._apply_icon()
         self._apply_taskbar()
@@ -5344,40 +5358,273 @@ class App(ctk.CTk):
         return self._bar_cfg().get("side", "Aus") in ("Links", "Rechts")
 
     def _bar_side_height(self):
-        """Höhe der senkrechten Leiste: Mini-Player, Steuerknöpfe, Symbole, ⌂/✕."""
+        """Höhe der senkrechten Leiste: Mini-Player, Steuerknöpfe, Symbole, Home/Close."""
         bar = self._bar_cfg()
-        height = 24
+        height = 14                      # Rand oben
         if bar.get("media", True):
-            height += 84
-        height += 3 * 40
+            height += 48 + 10 + 48 + 12  # Cover, Abstand, Play-Knopf, Abstand
+            height += 12                 # Trennlinie
+        height += 3 * 50                 # Pause, Weiter, Stopp
         if self._bar_apps:
-            height += 10 + len(self._bar_apps) * 36
+            height += 8 + len(self._bar_apps) * 50
         if bar.get("status", True):
-            height += 10 + 4 * 36
-        height += 72
-        return max(200, height)
+            height += 8 + 4 * 50         # Netz, Sound, Mitteilungen, Taskbar
+        height += 4 + 2 * 50             # Home und Schließen
+        height += 12                     # Rand unten
+        return max(240, height)
 
     def _bar_size(self, style=None):
         """Breite und Höhe der Taskleiste – inklusive Platz für die App-Symbole."""
         style = style or self._bar_style or self._bar_cfg().get("style", "Blase")
         bar = self._bar_cfg()
         if self._bar_is_side():
-            return 66, self._bar_side_height()
+            return 72, self._bar_side_height()
         if style == "Kreis":
-            return 68, 68
-        box = 32 if style == "Leiste" else 36
+            return 72, 72
+        box = 36 if style == "Leiste" else 38
         apps = len(self._bar_apps) if self._bar_apps else 0
         media = (2 * box + 12) if bar.get("media", True) else 0
         status = (4 * box + 12) if bar.get("status", True) else 0
-        # Grundbreite (5 Steuerknöpfe) + Mini-Player + Infobereich + je 34 px pro Programm
-        return 28 + 5 * box + media + status + ((18 + apps * 34) if apps else 0), \
-            (58 if style == "Blase" else 46)
+        return (26 + 5 * box + media + status + ((14 + apps * 38) if apps else 0),
+                (52 if style == "Leiste" else 62))
 
     def _bar_actions(self):
         paused = bool(self.player.paused_manual)
         return [("▶" if paused else "⏸", "Weiter" if paused else "Pause", self.toggle_pause),
                 ("⏭", "Nächstes Wallpaper", self.next_wallpaper),
                 ("⏹", "Wallpaper stoppen", self.stop_wallpaper)]
+
+    # -- Bausteine für die Glas-Leiste ---------------------------------------
+    @staticmethod
+    def _bar_glyph(symbol):
+        """Menü-Symbol → MDL2-Glyphe (scharf in jeder Größe)."""
+        return {"▶": "\uE768", "⏸": "\uE769", "⏭": "\uE893", "⏹": "\uE71A",
+                "⌂": "\uE80F", "✕": "\uE711"}.get(symbol, symbol)
+
+    def _bar_chip(self, x1, y1, x2, y2, r=11, fill=None, outline=None):
+        canvas = self._bar_cv
+        return canvas.create_polygon(
+            th.rounded_points(x1, y1, x2, y2, r, steps=18), smooth=False,
+            fill=fill or th.CHIP, outline=outline or th.CHIP_BORDER, width=1)
+
+    def _bar_add_hit(self, ids, action, chip=None, texts=None, normal=None, hot=None,
+                     tip=None, cursor="hand2"):
+        group = {"ids": [i for i in ids if i is not None], "action": action, "chip": chip,
+                 "texts": texts or {}, "normal": normal or th.CHIP,
+                 "hot": hot or th.CHIP_HOVER, "tip": tip, "cursor": cursor}
+        self._bar_hits.append(group)
+        for item in group["ids"]:
+            self._bar_hitmap[item] = group
+
+    def _bar_button(self, x, y, size, symbol, action, font=None, fg=None, primary=False,
+                    tip=None, radius=11):
+        canvas = self._bar_cv
+        chip = self._bar_chip(x, y, x + size, y + size, radius,
+                              fill=th.ACCENT if primary else th.CHIP,
+                              outline=("#7FD8FF" if primary else th.CHIP_BORDER))
+        color = "#071722" if primary else (fg or th.hexc(th.TEXT))
+        text = canvas.create_text(x + size / 2, y + size / 2, text=self._bar_glyph(symbol),
+                                  fill=color, font=font or ("Segoe MDL2 Assets", 13))
+        self._bar_add_hit([chip, text], action, chip=chip,
+                          texts={text: (color, "#071722" if primary else th.ACCENT)},
+                          normal=th.ACCENT if primary else th.CHIP,
+                          hot=("#7FD8FF" if primary else th.CHIP_HOVER), tip=tip)
+        return text
+
+    def _bar_tooltip(self, items, text_fn):
+        """Tooltip mit Songtitel – eigenes, nicht aktivierendes Fensterchen."""
+        tip = {"win": None}
+
+        def show(event):
+            if tip["win"] is not None or self._bar is None:
+                return
+            try:
+                win = tk.Toplevel(self)
+                win.overrideredirect(True)
+                win.attributes("-topmost", True)
+                win.configure(bg=th.CHIP)
+                tk.Label(win, text=shorten(text_fn() or "Keine Wiedergabe", 56), bg=th.CHIP,
+                         fg=th.hexc(th.TEXT), font=("Segoe UI", 9), padx=10, pady=5).pack()
+                glass.no_activate(win)
+                win.geometry(f"+{max(0, event.x_root - 90)}+{max(0, event.y_root - 44)}")
+                tip["win"] = win
+            except Exception:
+                tip["win"] = None
+
+        def hide(_event=None):
+            win, tip["win"] = tip["win"], None
+            if win is not None:
+                try:
+                    win.destroy()
+                except Exception:
+                    pass
+
+        for item in items:
+            self._bar_cv.tag_bind(item, "<Enter>", show)
+            self._bar_cv.tag_bind(item, "<Leave>", hide)
+        self._bar_tips.append(tip)
+
+    def _bar_group_at(self, x, y):
+        canvas = getattr(self, "_bar_cv", None)
+        if canvas is None:
+            return None
+        try:
+            for item in reversed(canvas.find_overlapping(x - 1, y - 1, x + 1, y + 1)):
+                group = self._bar_hitmap.get(item)
+                if group is not None:
+                    return group
+        except Exception:
+            return None
+        return None
+
+    def _bar_paint_hover(self, group, state):
+        canvas = getattr(self, "_bar_cv", None)
+        if canvas is None or group is None:
+            return
+        try:
+            if group.get("chip") is not None:
+                canvas.itemconfigure(group["chip"],
+                                     fill=group["hot"] if state else group["normal"])
+            for item, colors in group.get("texts", {}).items():
+                canvas.itemconfigure(item, fill=colors[1] if state else colors[0])
+        except Exception:
+            pass
+
+    def _bar_bind_canvas(self, canvas):
+        """Ziehen, Klicken und Hover auf dem Canvas (statt einzelner Labels)."""
+        def press(event):
+            self._bar_press = (event.x_root, event.y_root,
+                               event.x_root - self._bar.winfo_x(),
+                               event.y_root - self._bar.winfo_y())
+            self._bar_moved = 0
+
+        def drag(event):
+            if self._bar is None or self._bar_press is None:
+                return
+            moved = abs(event.x_root - self._bar_press[0]) + abs(event.y_root - self._bar_press[1])
+            self._bar_moved = max(getattr(self, "_bar_moved", 0), moved)
+            self._bar.geometry(f"+{event.x_root - self._bar_press[2]}"
+                               f"+{event.y_root - self._bar_press[3]}")
+
+        def release(event):
+            press, self._bar_press = self._bar_press, None
+            if press is None or self._bar is None:
+                return
+            bar = self._bar_cfg()
+            bar["x"], bar["y"] = self._bar.winfo_x(), self._bar.winfo_y()
+            save_config(self.cfg)
+            if getattr(self, "_bar_moved", 0) < 5:
+                group = self._bar_group_at(event.x, event.y)
+                if group is not None and group.get("action"):
+                    group["action"]()
+
+        def motion(event):
+            if self._bar_press is not None:
+                return
+            group = self._bar_group_at(event.x, event.y)
+            if group is getattr(self, "_bar_hover_group", None):
+                return
+            self._bar_paint_hover(getattr(self, "_bar_hover_group", None), False)
+            self._bar_hover_group = group
+            self._bar_paint_hover(group, True)
+            try:
+                canvas.configure(cursor=group.get("cursor", "hand2") if group else "")
+            except Exception:
+                pass
+
+        def leave(_event):
+            self._bar_paint_hover(getattr(self, "_bar_hover_group", None), False)
+            self._bar_hover_group = None
+            try:
+                canvas.configure(cursor="")
+            except Exception:
+                pass
+
+        canvas.bind("<ButtonPress-1>", press, add="+")
+        canvas.bind("<B1-Motion>", drag, add="+")
+        canvas.bind("<ButtonRelease-1>", release, add="+")
+        canvas.bind("<Motion>", motion, add="+")
+        canvas.bind("<Leave>", leave, add="+")
+
+    def _bar_build_chrome(self, w, h, radius):
+        canvas = self._bar_cv
+        self._bar_chrome = ImageTk.PhotoImage(th.material(w, h, radius, "bar"))
+        canvas.create_image(0, 0, image=self._bar_chrome, anchor="nw")
+
+    def _bar_separator(self, x, h, margin=14):
+        self._bar_cv.create_line(x, margin, x, h - margin, fill="#2B3546")
+
+    def _bar_separator_v(self, y, w, margin=18):
+        self._bar_cv.create_line(margin, y, w - margin, y, fill="#2B3546")
+
+    def _bar_add_media(self, x, box, h, vertical=False):
+        """Mini-Player: rundes Cover, Play/Pause, Tooltip mit Titel."""
+        if not self._bar_cfg().get("media", True):
+            return x
+        canvas = self._bar_cv
+        size = 48 if vertical else max(26, box - 4)
+        if vertical:
+            cover_x = (self._bar_size("Leiste")[0] - size) // 2
+            cover_y = x
+            play_x, play_y, play_size = cover_x + 2, cover_y + size + 10, size - 4
+        else:
+            self._bar_separator(x - 4, h)
+            cover_x, cover_y = x + 6, (h - size) // 2
+            play_x, play_y, play_size = cover_x + size + 4, (h - box) // 2, box - 2
+        chip = self._bar_chip(cover_x - 2, cover_y - 2, cover_x + size + 2, cover_y + size + 2,
+                              10 if not vertical else 12, fill=th.CHIP)
+        holder = canvas.create_oval(cover_x + size / 2 - 9, cover_y + size / 2 - 9,
+                                    cover_x + size / 2 + 9, cover_y + size / 2 + 9,
+                                    fill="#121924", outline="")
+        letter = canvas.create_text(cover_x + size / 2, cover_y + size / 2, text="\uE8D6",
+                                    fill=th.hexc(th.MUTED), font=("Segoe MDL2 Assets", 12))
+        media_item = canvas.create_image(cover_x, cover_y, anchor="nw", state="hidden")
+        self._bar_media_cover_item = media_item
+        self._bar_media_ph_item = holder
+        self._bar_media_letter_item = letter
+        self._bar_add_hit([chip, holder, letter, media_item], self._toggle_media,
+                          chip=chip, normal=th.CHIP, hot=th.CHIP_HOVER)
+        self._bar_tooltip([chip, holder, letter, media_item], self._bar_media_title_text)
+        play = self._bar_button(play_x, play_y, play_size, "▶", self._toggle_media,
+                                font=("Segoe MDL2 Assets", 12), fg=th.hexc(th.MUTED))
+        self._bar_media_play_item = play
+        if vertical:
+            return play_y + play_size + 12
+        return max(cover_x + size, play_x + play_size) + 12
+
+    def _bar_add_status(self, x, box, h, vertical=False):
+        """Netzwerk, Lautstärke, Mitteilungen und Taskbar-Einstellungen als Glas-Knöpfe."""
+        if not self._bar_cfg().get("status", True):
+            return x
+        entries = (("\uE774", "ms-settings:network"),
+                   ("\uE767", "ms-settings:sound"),
+                   ("\uEA8F", "ms-settings:notifications"),
+                   ("\uE70E", "ms-settings:taskbar"))
+        if vertical:
+            width = self._bar_size("Leiste")[0]
+            for glyph, uri in entries:
+                self._bar_button((width - 44) // 2, x, 44, glyph,
+                                 lambda u=uri: self._open_uri(u),
+                                 font=("Segoe MDL2 Assets", 13), radius=13)
+                x += 50
+            return x + 4
+        self._bar_separator(x - 4, h)
+        x += 4
+        for glyph, uri in entries:
+            self._bar_button(x, (h - box) // 2, box, glyph, lambda u=uri: self._open_uri(u),
+                             font=("Segoe MDL2 Assets", 12))
+            x += box + 4
+        return x + 2
+
+    def _bar_media_title_text(self):
+        return getattr(self, "_bar_media_title", "") or "Keine Wiedergabe"
+
+    def _toggle_media(self):
+        try:
+            self.media.control("play_pause")
+        except Exception as exc:
+            self.set_status(f"Mediensteuerung: {exc}", True)
+        self.after(350, lambda: self._bar_media_update(self.media.snapshot()))
 
     def _build_bar(self, force=False):
         if self._bar_is_side():
@@ -5391,13 +5638,7 @@ class App(ctk.CTk):
         self._bar_apps = [] if (style == "Kreis" or not self._bar_cfg().get("apps")) else dock_windows(8)
         alive = {app["pid"] for app in self._bar_apps}
         self._bar_icons = {pid: img for pid, img in self._bar_icons.items() if pid in alive}
-        self._bar_labels = []
-        self._bar_app_labels = []
-        self._bar_icon_refs = []
-        self._hide_bar_tips()
         self._bar_media_key = None
-        self._bar_media_cover = None
-        self._bar_media_play = None
         w, h = self._bar_size(style)
         try:
             win = tk.Toplevel(self)
@@ -5410,213 +5651,71 @@ class App(ctk.CTk):
             win.configure(bg=BAR_KEY)
             canvas = tk.Canvas(win, width=w, height=h, bg=BAR_KEY, highlightthickness=0, bd=0)
             canvas.pack()
-            radius = 12 if style == "Leiste" else h // 2
-            canvas.create_polygon(round_points(1, 1, w - 1, h - 1, radius), smooth=True,
-                                  fill=SURFACE2, outline=BORDER)
+            self._bar_cv = canvas
+            self._bar_hits, self._bar_hitmap = [], {}
+            self._bar_hover_group = None
+            radius = 36 if style == "Kreis" else (14 if style == "Leiste" else h // 2)
+            self._bar_build_chrome(w, h, radius)
         except Exception as exc:  # ohne Taskleiste läuft Wallura normal weiter
             self._bar = None
+            self._bar_cv = None
             self.set_status(f"Taskleiste ließ sich nicht öffnen: {exc}", True)
             return
         self._bar = win
         glass.no_activate(win)  # Leiste darf keiner Anwendung den Fokus stehlen
+        self._bar_bind_canvas(canvas)
         small = style == "Leiste"
-        box = 32 if small else 36
-        font = ("Segoe UI Symbol", 13 if small else 15)
+        box = 36 if small else (50 if style == "Kreis" else 38)
         actions = self._bar_actions()
         if style == "Kreis":
             actions = actions[:1]
-        x = (w - box) // 2 if style == "Kreis" else 10
+        x = (w - box) // 2 if style == "Kreis" else 13
+        self._bar_action_items = []
         for symbol, _hint, action in actions:
-            label = tk.Label(win, text=symbol, bg=SURFACE2, fg=TEXT, font=font, cursor="hand2")
-            label.place(x=x, y=(h - box) // 2, width=box, height=box)
-            label.bind("<Enter>", lambda e, lb=label: lb.configure(fg=ACCENT))
-            label.bind("<Leave>", lambda e, lb=label: lb.configure(fg=TEXT))
-            self._bar_bind(label, action)
-            self._bar_labels.append(label)
-            x += box
+            self._bar_action_items.append(
+                self._bar_button(x, (h - box) // 2, box, symbol, action,
+                                 radius=box // 2 if style == "Kreis" else 11,
+                                 font=("Segoe MDL2 Assets", 17 if style == "Kreis" else 13)))
+            x += box + 4
         if style != "Kreis":
-            x += 10
+            x += 4
             if self._bar_apps:
-                canvas.create_line(x, 12, x, h - 12, fill=BORDER)
-                x += 10
+                self._bar_separator(x, h)
+                x += 12
                 size = 26 if small else 30
+                self._bar_app_marks = []
                 for app in self._bar_apps:
+                    pad = 4
+                    chip = self._bar_chip(x - pad, (h - size) // 2 - pad, x + size + pad,
+                                          (h - size) // 2 + size + pad, 9, fill=th.CHIP)
                     photo = ImageTk.PhotoImage(self._bar_icon(app))
                     self._bar_icon_refs.append(photo)
-                    label = tk.Label(win, image=photo, bg=SURFACE2, bd=0, cursor="hand2")
-                    label.place(x=x + 2, y=(h - size) // 2, width=size, height=size)
-                    label.bind("<Enter>", lambda e, lb=label: lb.configure(bg=SURFACE3))
-                    label.bind("<Leave>", lambda e, lb=label: lb.configure(bg=SURFACE2))
-                    self._bar_bind(label, lambda hwnd=app["hwnd"]: self._bar_switch(hwnd))
-                    self._bar_app_labels.append(label)
-                    x += 34
-                x += 8
-            if style != "Kreis":
-                x = self._bar_add_media(win, canvas, x, box, h)
-                x = self._bar_add_status(win, canvas, x, box, h)
+                    image = canvas.create_image(x, (h - size) // 2, image=photo, anchor="nw")
+                    mark = canvas.create_oval(x + size / 2 - 3, h - 9, x + size / 2 + 3, h - 3,
+                                              fill=th.ACCENT, outline="", state="hidden")
+                    self._bar_app_marks.append(mark)
+                    self._bar_add_hit([chip, image], lambda hwnd=app["hwnd"]: self._bar_switch(hwnd),
+                                      chip=chip, normal=th.CHIP, hot=th.CHIP_HOVER, cursor="hand2")
+                    x += size + 10
+                x += 4
+            x = self._bar_add_media(x, box, h)
+            x = self._bar_add_status(x, box, h)
+            self._bar_separator(x, h)
+            x += 8
             for symbol, action in (("⌂", self.show_window), ("✕", self._bar_off)):
-                base = MUTED if symbol == "✕" else TEXT
-                label = tk.Label(win, text=symbol, bg=SURFACE2, fg=base, font=font, cursor="hand2")
-                label.place(x=x, y=(h - box) // 2, width=box, height=box)
-                label.bind("<Enter>", lambda e, lb=label: lb.configure(fg=ACCENT))
-                label.bind("<Leave>", lambda e, lb=label, c=base: lb.configure(fg=c))
-                self._bar_bind(label, action)
-                x += box
-        self._bar_bind(canvas, None)
+                primary = symbol == "✕"
+                self._bar_action_close = self._bar_button(
+                    x, (h - box) // 2, box, symbol, action,
+                    fg=th.hexc(th.MUTED) if primary else th.hexc(th.TEXT))
+                x += box + 4
+        self._bar_press = None
+        self._bar_moved = 0
         self._place_bar()
         self._refresh_bar()
         self._schedule_bar_poll()
 
-    # -- Erweiterungen: Mini-Player und Infobereich ---------------------------
-    def _bar_media_tip(self, widget, text_fn):
-        """Tooltip mit Songtitel – eigenes, nicht aktivierendes Fensterchen."""
-        tip = {"win": None}
-
-        def show(_event=None):
-            if tip["win"] is not None or self._bar is None:
-                return
-            try:
-                win = tk.Toplevel(self)
-                win.overrideredirect(True)
-                win.attributes("-topmost", True)
-                win.configure(bg=SURFACE2)
-                tk.Label(win, text=shorten(text_fn() or "Keine Wiedergabe", 56), bg=SURFACE2,
-                         fg=TEXT, font=("Segoe UI", 9), padx=10, pady=5).pack()
-                glass.no_activate(win)
-                x = widget.winfo_rootx() + widget.winfo_width() // 2 - 90
-                y = widget.winfo_rooty() - 34
-                win.geometry(f"+{max(0, x)}+{max(0, y)}")
-                tip["win"] = win
-            except Exception:
-                tip["win"] = None
-
-        def hide(_event=None):
-            win, tip["win"] = tip["win"], None
-            if win is not None:
-                try:
-                    win.destroy()
-                except Exception:
-                    pass
-
-        widget.bind("<Enter>", show, add="+")
-        widget.bind("<Leave>", hide, add="+")
-        self._bar_tips.append(tip)
-
-    def _hide_bar_tips(self):
-        for tip in getattr(self, "_bar_tips", []) or []:
-            win = tip.get("win")
-            tip["win"] = None
-            if win is not None:
-                try:
-                    win.destroy()
-                except Exception:
-                    pass
-        self._bar_tips = []
-
-    def _toggle_media(self):
-        try:
-            self.media.control("play_pause")
-        except Exception as exc:
-            self.set_status(f"Mediensteuerung: {exc}", True)
-        self.after(350, lambda: self._bar_media_update(self.media.snapshot()))
-
-    def _bar_media_title_text(self):
-        return getattr(self, "_bar_media_title", "") or "Keine Wiedergabe"
-
-    def _bar_add_media(self, win, canvas, x, box, h):
-        if not self._bar_cfg().get("media", True):
-            return x
-        canvas.create_line(x, 10, x, h - 10, fill=BORDER)
-        x += 8
-        size = max(24, box - 6)
-        cover = tk.Label(win, bg=SURFACE2, fg=MUTED, text="♪", bd=0, cursor="hand2",
-                         font=("Segoe UI Symbol", 11))
-        cover.place(x=x, y=(h - size) // 2, width=size, height=size)
-        self._bar_media_cover = cover
-        self._bar_media_tip(cover, self._bar_media_title_text)
-        self._bar_bind(cover, self._toggle_media)
-        x += size + 2
-        play = tk.Label(win, text="▶", bg=SURFACE2, fg=MUTED, cursor="hand2",
-                        font=("Segoe UI Symbol", 13))
-        play.place(x=x, y=(h - box) // 2, width=box - 4, height=box)
-        play.bind("<Enter>", lambda e: play.configure(fg=ACCENT))
-        play.bind("<Leave>", lambda e: play.configure(fg=TEXT))
-        self._bar_bind(play, self._toggle_media)
-        self._bar_media_play = play
-        x += box - 4
-        self._bar_media_update(self.media.snapshot())
-        return x + 6
-
-    def _bar_add_status(self, win, canvas, x, box, h):
-        """Netzwerk, Lautstärke, Mitteilungen und der Pfeil für ausgeblendete Symbole.
-
-        Die Symbole sind reine Anzeige; ein Klick öffnet die passende Windows-Seite.
-        Das Aufklappen des echten Infobereichs ist nur über UI Automation möglich und
-        deshalb bewusst nicht nachgebaut.
-        """
-        if not self._bar_cfg().get("status", True):
-            return x
-        canvas.create_line(x, 10, x, h - 10, fill=BORDER)
-        x += 8
-        entries = (("\uE774", "ms-settings:network"),
-                   ("\uE767", "ms-settings:sound"),
-                   ("\uEA8F", "ms-settings:notifications"),
-                   ("\uE70E", "ms-settings:taskbar"))
-        for glyph, uri in entries:
-            label = tk.Label(win, text=glyph, bg=SURFACE2, fg=TEXT, cursor="hand2",
-                             font=("Segoe MDL2 Assets", 11))
-            label.place(x=x, y=(h - box) // 2, width=box, height=box)
-            label.bind("<Enter>", lambda e, lb=label: lb.configure(fg=ACCENT))
-            label.bind("<Leave>", lambda e, lb=label: lb.configure(fg=TEXT))
-            self._bar_bind(label, lambda u=uri: self._open_uri(u))
-            x += box
-        return x + 4
-
-    def _bar_media_update(self, snap=None):
-        """Cover, Play/Pause und Tooltip an den aktuellen Player anpassen."""
-        snap = snap or (self.media.snapshot() if self.media else {})
-        active = bool(snap.get("active"))
-        self._bar_media_title = (snap.get("title") or "") if active else "Keine Wiedergabe"
-        play = getattr(self, "_bar_media_play", None)
-        cover = getattr(self, "_bar_media_cover", None)
-        if play is not None:
-            try:
-                if play.winfo_exists():
-                    play.configure(text="⏸" if (active and snap.get("playing")) else "▶",
-                                   fg=TEXT if active else MUTED)
-            except Exception:
-                pass
-        if cover is None:
-            return
-        try:
-            if not cover.winfo_exists():
-                return
-        except Exception:
-            return
-        key = (snap.get("title"), snap.get("artist")) if active else None
-        if key != getattr(self, "_bar_media_key", "initial"):
-            self._bar_media_key = key
-            photo = None
-            image = snap.get("cover") if active else None
-            if image is not None:
-                try:
-                    thumb = image.copy()
-                    thumb.thumbnail((32, 32))
-                    photo = ImageTk.PhotoImage(thumb)
-                except Exception:
-                    photo = None
-            self._bar_media_cover_ref = photo
-            try:
-                if photo is not None:
-                    cover.configure(image=photo, text="")
-                else:
-                    cover.configure(image="", text="♪", fg=MUTED,
-                                    font=("Segoe UI Symbol", 11))
-            except Exception:
-                pass
-
     def _build_side_bar(self, force=False):
-        """Senkrechte Leiste am linken oder rechten Rand (Variante der normalen Leiste)."""
+        """Senkrechte Leiste am linken oder rechten Rand (gleiche Glas-Optik)."""
         side = self._bar_cfg().get("side", "Links")
         marker = "Side-" + side
         if not force and self._bar is not None and self._bar_style == marker:
@@ -5627,10 +5726,7 @@ class App(ctk.CTk):
         self._bar_apps = dock_windows(8) if self._bar_cfg().get("apps", True) else []
         alive = {app["pid"] for app in self._bar_apps}
         self._bar_icons = {pid: img for pid, img in self._bar_icons.items() if pid in alive}
-        self._bar_labels, self._bar_app_labels, self._bar_icon_refs = [], [], []
         self._bar_media_key = None
-        self._bar_media_cover = None
-        self._bar_media_play = None
         w, h = self._bar_size("Leiste")
         try:
             win = tk.Toplevel(self)
@@ -5643,100 +5739,55 @@ class App(ctk.CTk):
             win.configure(bg=BAR_KEY)
             canvas = tk.Canvas(win, width=w, height=h, bg=BAR_KEY, highlightthickness=0, bd=0)
             canvas.pack()
-            canvas.create_polygon(round_points(1, 1, w - 1, h - 1, 22), smooth=True,
-                                  fill=SURFACE2, outline=BORDER)
+            self._bar_cv = canvas
+            self._bar_hits, self._bar_hitmap = [], {}
+            self._bar_hover_group = None
+            self._bar_build_chrome(w, h, 24)
         except Exception as exc:
             self._bar = None
+            self._bar_cv = None
             self.set_status(f"Taskleiste ließ sich nicht öffnen: {exc}", True)
             return
         self._bar = win
         glass.no_activate(win)
-        y = 12
+        self._bar_bind_canvas(canvas)
+        y = 14
         if self._bar_cfg().get("media", True):
-            cover = tk.Label(win, text="♪", bg=SURFACE2, fg=MUTED, bd=0, cursor="hand2",
-                             font=("Segoe UI Symbol", 13))
-            cover.place(x=(w - 42) // 2, y=y, width=42, height=42)
-            self._bar_media_cover = cover
-            self._bar_media_tip(cover, self._bar_media_title_text)
-            self._bar_bind(cover, self._toggle_media)
-            play = tk.Label(win, text="▶", bg=SURFACE2, fg=MUTED, cursor="hand2",
-                            font=("Segoe UI Symbol", 13))
-            play.place(x=(w - 34) // 2, y=y + 46, width=34, height=30)
-            play.bind("<Enter>", lambda e: play.configure(fg=ACCENT))
-            play.bind("<Leave>", lambda e: play.configure(fg=TEXT))
-            self._bar_bind(play, self._toggle_media)
-            self._bar_media_play = play
-            y += 84
+            y = self._bar_add_media(y, 34, h, vertical=True)
+            self._bar_separator_v(y, w)
+            y += 12
+        self._bar_action_items = []
         for symbol, _hint, action in self._bar_actions():
-            label = tk.Label(win, text=symbol, bg=SURFACE2, fg=TEXT, cursor="hand2",
-                             font=("Segoe UI Symbol", 15))
-            label.place(x=(w - 34) // 2, y=y, width=34, height=34)
-            label.bind("<Enter>", lambda e, lb=label: lb.configure(fg=ACCENT))
-            label.bind("<Leave>", lambda e, lb=label: lb.configure(fg=TEXT))
-            self._bar_bind(label, action)
-            self._bar_labels.append(label)
-            y += 40
-        for app in self._bar_apps:
-            photo = ImageTk.PhotoImage(self._bar_icon(app))
-            self._bar_icon_refs.append(photo)
-            label = tk.Label(win, image=photo, bg=SURFACE2, bd=0, cursor="hand2")
-            label.place(x=(w - 30) // 2, y=y, width=30, height=30)
-            label.bind("<Enter>", lambda e, lb=label: lb.configure(bg=SURFACE3))
-            label.bind("<Leave>", lambda e, lb=label: lb.configure(bg=SURFACE2))
-            self._bar_bind(label, lambda hwnd=app["hwnd"]: self._bar_switch(hwnd))
-            self._bar_app_labels.append(label)
-            y += 36
+            self._bar_action_items.append(
+                self._bar_button((w - 44) // 2, y, 44, symbol, action, radius=13))
+            y += 50
+        if self._bar_apps:
+            y += 8
+            self._bar_app_marks = []
+            for app in self._bar_apps:
+                photo = ImageTk.PhotoImage(self._bar_icon(app))
+                self._bar_icon_refs.append(photo)
+                chip = self._bar_chip((w - 44) // 2, y, (w + 44) // 2, y + 44, 13, fill=th.CHIP)
+                image = canvas.create_image((w - 30) // 2, y + 7, image=photo, anchor="nw")
+                mark = canvas.create_oval(w - 13, y + 19, w - 7, y + 25, fill=th.ACCENT,
+                                          outline="", state="hidden")
+                self._bar_app_marks.append(mark)
+                self._bar_add_hit([chip, image], lambda hwnd=app["hwnd"]: self._bar_switch(hwnd),
+                                  chip=chip, normal=th.CHIP, hot=th.CHIP_HOVER)
+                y += 50
         if self._bar_cfg().get("status", True):
-            y += 10
-            for glyph, uri in (("\uE774", "ms-settings:network"),
-                               ("\uE767", "ms-settings:sound"),
-                               ("\uEA8F", "ms-settings:notifications"),
-                               ("\uE70E", "ms-settings:taskbar")):
-                label = tk.Label(win, text=glyph, bg=SURFACE2, fg=TEXT, cursor="hand2",
-                                 font=("Segoe MDL2 Assets", 12))
-                label.place(x=(w - 34) // 2, y=y, width=34, height=32)
-                label.bind("<Enter>", lambda e, lb=label: lb.configure(fg=ACCENT))
-                label.bind("<Leave>", lambda e, lb=label: lb.configure(fg=TEXT))
-                self._bar_bind(label, lambda u=uri: self._open_uri(u))
-                y += 36
-        y += 10
+            y += 8
+            y = self._bar_add_status(y, 44, h, vertical=True)
+        y += 4
         for symbol, action in (("⌂", self.show_window), ("✕", self._bar_off)):
-            base = MUTED if symbol == "✕" else TEXT
-            label = tk.Label(win, text=symbol, bg=SURFACE2, fg=base, cursor="hand2",
-                             font=("Segoe UI Symbol", 14))
-            label.place(x=(w - 34) // 2, y=y, width=34, height=30)
-            label.bind("<Enter>", lambda e, lb=label: lb.configure(fg=ACCENT))
-            label.bind("<Leave>", lambda e, lb=label, c=base: lb.configure(fg=c))
-            self._bar_bind(label, action)
-            y += 34
-        self._bar_bind(canvas, None)
+            self._bar_button((w - 44) // 2, y, 44, symbol, action, radius=13,
+                             fg=th.hexc(th.MUTED) if symbol == "✕" else th.hexc(th.TEXT))
+            y += 50
+        self._bar_press = None
+        self._bar_moved = 0
         self._place_bar()
         self._refresh_bar()
         self._schedule_bar_poll()
-
-    def _bar_bind(self, widget, action):
-        def down(event):
-            self._bar_press = (event.x_root, event.y_root,
-                               event.x_root - self._bar.winfo_x(), event.y_root - self._bar.winfo_y())
-
-        def move(event):
-            if self._bar is None or self._bar_press is None:
-                return
-            self._bar.geometry(f"+{event.x_root - self._bar_press[2]}+{event.y_root - self._bar_press[3]}")
-
-        def up(event):
-            press, self._bar_press = self._bar_press, None
-            if press is None or self._bar is None:
-                return
-            bar = self._bar_cfg()
-            bar["x"], bar["y"] = self._bar.winfo_x(), self._bar.winfo_y()
-            save_config(self.cfg)
-            if action is not None and abs(event.x_root - press[0]) + abs(event.y_root - press[1]) < 5:
-                action()
-
-        widget.bind("<ButtonPress-1>", down, add="+")
-        widget.bind("<B1-Motion>", move, add="+")
-        widget.bind("<ButtonRelease-1>", up, add="+")
 
     def _bar_icon(self, app):
         """Symbol des Programms – aus Windows, sonst ein Buchstaben-Kachel als Ersatz."""
@@ -5798,19 +5849,62 @@ class App(ctk.CTk):
         x, y = max(mx, min(mx + mw - w, x)), max(my, min(my + mh - h, y))
         self._bar.geometry(f"{w}x{h}+{x}+{y}")
 
+    def _bar_media_update(self, snap=None):
+        """Cover, Play/Pause und Titel an den aktiven Player anpassen."""
+        snap = snap or (self.media.snapshot() if self.media else {})
+        active = bool(snap.get("active"))
+        self._bar_media_title = (snap.get("title") or "") if active else "Keine Wiedergabe"
+        canvas = getattr(self, "_bar_cv", None)
+        if canvas is None:
+            return
+        play = getattr(self, "_bar_media_play_item", None)
+        if play is not None:
+            try:
+                canvas.itemconfigure(play, text="\uE769" if (active and snap.get("playing"))
+                                     else "\uE768")
+            except Exception:
+                pass
+        key = (snap.get("title"), snap.get("artist")) if active else None
+        if key != getattr(self, "_bar_media_key", "initial"):
+            self._bar_media_key = key
+            image = snap.get("cover") if active else None
+            photo = None
+            if image is not None:
+                try:
+                    size = 44 if str(self._bar_style or "").startswith("Side") else 34
+                    rounded = th.cover(image, size, 10)
+                    photo = ImageTk.PhotoImage(rounded) if rounded is not None else None
+                except Exception:
+                    photo = None
+            self._bar_media_cover_ref = photo
+            item = getattr(self, "_bar_media_cover_item", None)
+            if item is not None:
+                try:
+                    if photo is not None:
+                        canvas.itemconfigure(item, image=photo, state="normal")
+                    else:
+                        canvas.itemconfigure(item, state="hidden")
+                except Exception:
+                    pass
+            for extra in (getattr(self, "_bar_media_ph_item", None),
+                          getattr(self, "_bar_media_letter_item", None)):
+                if extra is not None:
+                    try:
+                        canvas.itemconfigure(extra, state="hidden" if photo is not None
+                                             else "normal")
+                    except Exception:
+                        pass
+
     def _refresh_bar(self):
-        win = getattr(self, "_bar", None)
-        if win is None:
+        canvas = getattr(self, "_bar_cv", None)
+        if canvas is None:
             return
         try:
-            if not win.winfo_exists():
-                return
             actions = self._bar_actions()
             if self._bar_style == "Kreis":
                 actions = actions[:1]
-            for label, entry in zip(self._bar_labels, actions):
-                if label.winfo_exists():
-                    label.configure(text=entry[0])
+            for item, entry in zip(getattr(self, "_bar_action_items", []), actions):
+                canvas.itemconfigure(item, text=self._bar_glyph(entry[0]))
         except Exception:
             pass
 
@@ -5823,7 +5917,7 @@ class App(ctk.CTk):
         self._bar_poll_job = self.after(2000, self._bar_poll) if self._bar is not None else None
 
     def _bar_poll(self):
-        """Alle zwei Sekunden: Taskleiste vorn halten und App-Symbole aktualisieren."""
+        """Alle zwei Sekunden: Leiste vorn halten, Titel/Cover und App-Markierung aktualisieren."""
         self._bar_poll_job = None
         win = getattr(self, "_bar", None)
         if win is None:
@@ -5833,14 +5927,18 @@ class App(ctk.CTk):
                 return
             win.attributes("-topmost", True)
             self._bar_media_update(self.media.snapshot() if self.media else {})
-            fresh = dock_windows(8) if (self._bar_cfg().get("apps") and self._bar_style != "Kreis") else []
-            if [(a["hwnd"], a["title"]) for a in fresh] != [(a["hwnd"], a["title"]) for a in self._bar_apps]:
+            fresh = dock_windows(8) if (self._bar_cfg().get("apps")
+                                        and self._bar_style != "Kreis") else []
+            if [(a["hwnd"], a["title"]) for a in fresh] != [(a["hwnd"], a["title"])
+                                                            for a in self._bar_apps]:
                 self._build_bar(force=True)
                 return
             active = win32gui.GetForegroundWindow()
-            for label, app in zip(self._bar_app_labels, self._bar_apps):
-                if label.winfo_exists():
-                    label.configure(bg=SURFACE3 if app["hwnd"] == active else SURFACE2)
+            canvas = getattr(self, "_bar_cv", None)
+            for mark, app in zip(getattr(self, "_bar_app_marks", []), self._bar_apps):
+                if canvas is not None:
+                    canvas.itemconfigure(mark, state="normal" if app["hwnd"] == active
+                                         else "hidden")
         except Exception:
             pass
         self._schedule_bar_poll()
@@ -5854,13 +5952,20 @@ class App(ctk.CTk):
 
     def _destroy_bar(self):
         win, self._bar = getattr(self, "_bar", None), None
-        self._bar_labels = []
-        self._bar_app_labels = []
+        self._bar_cv = None
+        self._bar_chrome = None
+        self._bar_action_items = []
+        self._bar_app_marks = []
         self._bar_icon_refs = []
-        self._hide_bar_tips()
-        self._bar_media_cover = None
-        self._bar_media_play = None
+        self._bar_hits, self._bar_hitmap = [], {}
+        self._bar_hover_group = None
+        self._bar_press = None
+        self._bar_media_cover_item = None
+        self._bar_media_play_item = None
+        self._bar_media_ph_item = None
+        self._bar_media_letter_item = None
         self._bar_media_key = None
+        self._hide_bar_tips()
         try:
             if self._bar_poll_job:
                 self.after_cancel(self._bar_poll_job)

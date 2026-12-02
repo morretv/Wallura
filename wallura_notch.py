@@ -2,29 +2,28 @@
 """
 Wallura – Notch (schwebende Insel oben in der Mitte)
 
-Der Notch ist ein schmales, abgerundetes Fenster am oberen Bildschirmrand. Ein
-Klick klappt ihn zu einem Panel mit Tabs auf:
+Ein Klick auf die Pille klappt ein Panel mit vier Tabs auf:
 
-* **Musik** – Cover, Titel, Künstler, Fortschritt und Wiedergabetasten
-* **Widgets** – Akku, Ping und die Day-Clock in der gewählten Schrift
-* **Schnellzugriff** – Ordner, Windows-Einstellungen, Sound, Netzwerk, Mitteilungen
-* **Info** – Version und kurze Hinweise
+* **Musik** – Cover, Titel, Künstler, Wellen-Fortschritt, runde Steuerung
+* **Widgets** – Akku, Ping, Uhr und Widget-Status als Glaskarten
+* **Schnellzugriff** – Ordner, Windows-Seiten, Wallura selbst
+* **Info** – Version und Hinweise
 
-Technisch ist der Notch ein ``tk.Toplevel`` wie die bestehende Taskleiste:
-``overrideredirect``, ``-topmost``, Schlüsselfarbe ``BAR_KEY`` als Transparenz,
-abgerundet über ``round_points``-artige Canvas-Polygone. Zusätzlich bekommt das
-Fenster ``WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`` – Klicks kommen an, aber der
-Notch stiehlt keiner Anwendung den Fokus und taucht nicht in Alt+Tab auf.
+Optik
+-----
+Das Panel ist kein flaches Rechteck mehr: ``wallura_theme.material`` rendert
+einen echten Glas-Verlauf mit Frost, zwei weichen Lichtblobs, feiner Körnung,
+Höhenlicht und gebrochener Kante. Alles im Panel (Chips, Karten, Kreise) sitzt
+auf abgerundeten Flächen in Farben, die zum Material passen – dadurch wirkt es
+wie eine Fläche statt wie aufgeklebte Kästen.
 
-Es gibt bewusst keine Mausbedienung auf dem *Wallpaper* (das ist mpv und kann
-keine Klicks): alles Bedienbare sitzt in diesem Fenster.
+Warum kein echtes Acrylic? tkinter kann keine per-Pixel-Transparenz zeigen und
+ein Desktop-Screenshot als „Blur“ würde fremde Fenster dauerhaft in der Insel
+abbilden. Details stehen in ``wallura_theme`` und ``wallura_glass``.
 
-Glas-Optik: tkinter kann keine per-Pixel-Transparenz und deshalb keinen echten
-Blur hinter seinem Canvas zeigen – ein Acrylic-Aufruf wäre unsichtbar, weil der
-Canvas deckend darüber malt. Die „Glas“-Optik ist daher eine halbtransparente
-Fläche mit feinem Rand (Fenster-Alpha + Farbkey), was zuverlässig mit ``BAR_KEY``
-zusammenspielt. ``wallura_glass.acrylic`` bleibt für Fenster ohne Canvas-Inhalt
-verfügbar.
+Technik: ``tk.Toplevel`` mit ``overrideredirect``, ``-topmost``,
+``WS_EX_NOACTIVATE`` (stiehlt keinen Fokus) und ``BAR_KEY`` als Transparenz für
+die Ecken.
 """
 
 from __future__ import annotations
@@ -39,39 +38,42 @@ except Exception:  # pragma: no cover
     ImageTk = None
 
 import wallura_glass as glass
+import wallura_theme as th
 
 BAR_KEY = "#010203"
-SURFACE = "#111319"
-SURFACE2 = "#191c24"
-SURFACE3 = "#20242e"
-BORDER = "#262b36"
-TEXT = "#f3f5f9"
-MUTED = "#8d96a8"
-ACCENT = "#5cc8ff"
-ON_ACCENT = "#041e2a"
-DANGER = "#ff8f94"
+TEXT = th.hexc(th.TEXT)
+MUTED = th.hexc(th.MUTED)
+ACCENT = th.hexc(th.ACCENT)
+DANGER = th.hexc(th.BAD)
+WARN = th.hexc(th.WARN)
+OK = th.hexc(th.OK)
 FONT = "Segoe UI"
+ICON = "Segoe MDL2 Assets"
 
-TABS = (("musik", "♪", "Musik"),
-        ("widgets", "◷", "Widgets"),
-        ("links", "⌂", "Schnellzugriff"),
-        ("info", "ⓘ", "Info"))
+TABS = (("musik", "Musik"),
+        ("widgets", "Widgets"),
+        ("links", "Schnellzugriff"),
+        ("info", "Info"))
 
 WEEK = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 MONTH = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August",
          "September", "Oktober", "November", "Dezember")
 
+LINKS = (("Ordner", "\uE8B7", "shell:Downloads"),
+         ("Einstellungen", "\uE713", "ms-settings:"),
+         ("Sound", "\uE767", "ms-settings:sound"),
+         ("Netzwerk", "\uE774", "ms-settings:network"),
+         ("Mitteilungen", "\uEA8F", "ms-settings:notifications"),
+         ("Zwischenablage", "\uE77F", "ms-settings:clipboard"),
+         ("Telefon", "\uE8EA", "ms-settings:mobile-devices"),
+         ("Bluetooth", "\uE702", "ms-settings:bluetooth"),
+         ("Wallura öffnen", "\uE71D", ""),
+         ("Desktop-Extras", "\uE790", ""))
+
 
 def round_points(x1, y1, x2, y2, r, steps=14):
-    """Punkte für ein abgerundetes Rechteck (wie in wallura.py für die Leiste)."""
-    points = []
-    corners = (((x1 + r, y1 + r), 180, 270), ((x2 - r, y1 + r), 270, 360),
-               ((x2 - r, y2 - r), 0, 90), ((x1 + r, y2 - r), 90, 180))
-    for (cx, cy), start, end in corners:
-        for i in range(steps + 1):
-            angle = (start + (end - start) * i / steps) * math.pi / 180.0
-            points.extend((cx + r * math.cos(angle), cy + r * math.sin(angle)))
-    return points
+    """Kompatibilität: abgerundete Punkte (jetzt aus wallura_theme)."""
+    return th.rounded_points(x1, y1, x2, y2, r, steps)
 
 
 def fmt_time(seconds):
@@ -83,8 +85,8 @@ def fmt_time(seconds):
 
 
 class NotchWindow:
-    COLLAPSED_W, COLLAPSED_H = 236, 38
-    PANEL_W, PANEL_H = 560, 424
+    COLLAPSED_W, COLLAPSED_H = 252, 40
+    PANEL_W, PANEL_H = 600, 452
 
     def __init__(self, parent, cfg, media, ping, battery_fn, monitors_fn,
                  open_uri, show_app, fullscreen_fn, on_error=None, version=""):
@@ -105,10 +107,12 @@ class NotchWindow:
         self.tab = "musik"
         self._cover_ref = None
         self._cover_key = None
+        self._chrome = {}
         self._collapsed_text = ""
         self._hidden_by_fullscreen = False
         self._battery = None
         self._battery_at = 0.0
+        self._groups = []
 
     # -- Lebenszyklus -------------------------------------------------------
     def show(self):
@@ -141,6 +145,7 @@ class NotchWindow:
         win, self.win = self.win, None
         self.canvas = None
         self._cover_ref = None
+        self._chrome.clear()
         if win is not None:
             try:
                 win.destroy()
@@ -184,12 +189,13 @@ class NotchWindow:
         y = my + 8
         self.win.geometry(f"{w}x{h}+{x}+{y}")
 
-    # -- Zeichnen -----------------------------------------------------------
+    # -- Zeichnen ------------------------------------------------------------
     def draw(self):
         if self.win is None or self.canvas is None:
             return
         try:
             self.canvas.delete("all")
+            self._groups = []
             if self.expanded:
                 self._draw_panel()
             else:
@@ -198,65 +204,127 @@ class NotchWindow:
             if self.on_error:
                 self.on_error(f"Notch zeichnen: {exc}")
 
-    def _rounded(self, x1, y1, x2, y2, r, fill, outline=None):
-        self.canvas.create_polygon(round_points(x1, y1, x2, y2, r), smooth=True,
-                                   fill=fill, outline=outline or fill, width=1)
+    # -- Bausteine -----------------------------------------------------------
+    def _material(self, w, h, radius, variant):
+        key = (w, h, radius, variant)
+        ref = self._chrome.get(key)
+        if ref is None:
+            if ImageTk is None:
+                return None
+            ref = ImageTk.PhotoImage(th.material(w, h, radius, variant))
+            self._chrome[key] = ref
+        return ref
 
+    def _chip(self, x1, y1, x2, y2, r=12, kind="normal", tags=(), width=1):
+        fills = {"normal": th.CHIP, "hover": th.CHIP_HOVER,
+                 "active": th.CHIP_ACTIVE, "ghost": "#141A24"}
+        outline = th.CHIP_BORDER_ACTIVE if kind == "active" else th.CHIP_BORDER
+        return self.canvas.create_polygon(
+            th.rounded_points(x1, y1, x2, y2, r, steps=20), smooth=False,
+            fill=fills.get(kind, th.CHIP), outline=outline, width=width, tags=tags)
+
+    def _group(self, ids, action, hover=None, accent_texts=()):
+        """Klickbare Gruppe mit Hover: ``hover`` ist eine Funktion (an/aus)."""
+        ids = [i for i in ids if i]
+        if not ids:
+            return
+        for item in ids:
+            self.canvas.tag_bind(item, "<Button-1>", lambda e, a=action: a())
+            self.canvas.tag_bind(item, "<Enter>", lambda e, f=hover: f(True) if f else None)
+            self.canvas.tag_bind(item, "<Leave>", lambda e, f=hover: f(False) if f else None)
+            try:
+                self.canvas.itemconfigure(item, activefill="")
+            except Exception:
+                pass
+        self._groups.append(ids)
+
+    def _hover_chip(self, chip, texts, normal=th.CHIP, hot=th.CHIP_HOVER,
+                    normal_fg=MUTED, hot_fg=TEXT):
+        def toggle(state):
+            self.canvas.itemconfigure(chip, fill=hot if state else normal)
+            for item in texts:
+                self.canvas.itemconfigure(item, fill=hot_fg if state else normal_fg)
+        return toggle
+
+    # -- Pille (zugeklappt) --------------------------------------------------
     def _draw_pill(self):
         w, h = self.COLLAPSED_W, self.COLLAPSED_H
-        self._rounded(1, 1, w - 1, h - 1, h // 2 - 1, SURFACE2, BORDER)
+        ref = self._material(w, h, h // 2, "pill")
+        if ref is not None:
+            self.canvas.create_image(0, 0, image=ref, anchor="nw")
+        else:
+            self._chip(1, 1, w - 1, h - 1, h // 2, "normal")
         now = time.localtime()
         clock = time.strftime("%H:%M", now)
         self.canvas.create_text(20, h // 2, text=clock, anchor="w", fill=TEXT,
-                                font=(FONT, 12, "bold"))
+                                font=(FONT, 13, "bold"))
+        self.canvas.create_oval(74, h // 2 - 3, 80, h // 2 + 3, fill=ACCENT, outline="")
         media = self.media.snapshot() if self.media else {}
         title = (media.get("title") or "").strip()
         if media.get("active") and title:
-            label = ("♪ " + title)[:26]
-            self.canvas.create_text(w // 2 + 4, h // 2, text=label, anchor="center",
-                                    fill=ACCENT if media.get("playing") else MUTED,
-                                    font=(FONT, 10))
+            label = title if len(title) <= 24 else title[:23] + "…"
+            color = TEXT if media.get("playing") else MUTED
         else:
-            self.canvas.create_text(w // 2 + 4, h // 2, text="Wallura", anchor="center",
-                                    fill=MUTED, font=(FONT, 10))
-        self.canvas.create_text(w - 18, h // 2, text="⌄", anchor="center", fill=MUTED,
-                                font=(FONT, 12, "bold"))
-        for item in self.canvas.find_all():
-            self.canvas.tag_bind(item, "<Button-1>", lambda e: self.toggle(True))
+            label = "Wallura"
+            color = MUTED
+        self.canvas.create_text(88, h // 2, text=label, anchor="w", fill=color,
+                                font=(FONT, 10))
+        self.canvas.create_text(w - 20, h // 2, text="\uE70D", anchor="center", fill=MUTED,
+                                font=(ICON, 9))
+        self._group([i for i in self.canvas.find_all() if i != self.canvas.find_all()[0]],
+                    lambda: self.toggle(True))
+        try:
+            self.canvas.configure(cursor="hand2")
+        except Exception:
+            pass
 
+    # -- Panel ---------------------------------------------------------------
     def _draw_panel(self):
         w, h = self.PANEL_W, self.PANEL_H
-        self._rounded(1, 1, w - 1, h - 1, 26, SURFACE2, BORDER)
-        # Kopf: Uhr, Datum, Schließen
+        ref = self._material(w, h, 30, "panel")
+        if ref is not None:
+            self.canvas.create_image(0, 0, image=ref, anchor="nw")
+        else:
+            self._chip(1, 1, w - 1, h - 1, 30, "normal")
+
         now = time.localtime()
-        self.canvas.create_text(26, 30, text=time.strftime("%H:%M", now), anchor="w",
-                                fill=TEXT, font=(FONT, 26, "bold"))
-        self.canvas.create_text(112, 32, text=f"{WEEK[now.tm_wday]}, {now.tm_mday}. "
-                                              f"{MONTH[now.tm_mon - 1]}", anchor="w",
+        self.canvas.create_text(32, 30, text=time.strftime("%H:%M", now), anchor="nw",
+                                fill=TEXT, font=(FONT, 34, "bold"))
+        self.canvas.create_text(34, 78, text=f"{WEEK[now.tm_wday]}, {now.tm_mday}. "
+                                             f"{MONTH[now.tm_mon - 1]}", anchor="nw",
                                 fill=MUTED, font=(FONT, 11))
-        close = self.canvas.create_text(w - 28, 28, text="✕", anchor="center", fill=MUTED,
-                                        font=(FONT, 14, "bold"))
-        self.canvas.tag_bind(close, "<Button-1>", lambda e: self.toggle(False))
-        self.canvas.create_line(20, 60, w - 20, 60, fill=BORDER)
 
-        # Tab-Leiste
-        x = 26
-        for key, icon, label in TABS:
+        # Schließen
+        close_chip = self._chip(w - 66, 26, w - 30, 62, 18, "normal")
+        close_txt = self.canvas.create_text(w - 48, 43, text="\uE711", anchor="center",
+                                            fill=MUTED, font=(ICON, 11))
+        hover = self._hover_chip(close_chip, [close_txt], normal=th.CHIP,
+                                 hot="#2A1C22", normal_fg=MUTED, hot_fg=DANGER)
+        self._group([close_chip, close_txt], lambda: self.toggle(False), hover)
+
+        self.canvas.create_line(30, 104, w - 30, 104, fill="#252F3F")
+
+        # Tabs
+        x = 30
+        for key, label in TABS:
             active = key == self.tab
-            box = self.canvas.create_polygon(
-                round_points(x, 72, x + 120, 106, 12), smooth=True,
-                fill=SURFACE3 if active else SURFACE2, outline=BORDER if not active else ACCENT)
-            icon_item = self.canvas.create_text(x + 20, 89, text=icon, anchor="center",
-                                                fill=ACCENT if active else MUTED,
-                                                font=(FONT, 12, "bold"))
-            label_item = self.canvas.create_text(
-                x + 36, 89, text=label, anchor="w", fill=TEXT if active else MUTED,
-                font=(FONT, 11, "bold" if active else "normal"))
-            for item in (box, icon_item, label_item):
-                self.canvas.tag_bind(item, "<Button-1>", lambda e, k=key: self.set_tab(k))
-            x += 128
+            f = (FONT, 10, "bold" if active else "normal")
+            width = 42 + len(label) * 7 + (10 if active else 0)
+            chip = self._chip(x, 118, x + width, 152, 17, "active" if active else "normal")
+            dot = None
+            if active:
+                dot = self.canvas.create_oval(x + 15, 132, x + 21, 138, fill=ACCENT, outline="")
+            txt = self.canvas.create_text(x + (29 if active else 22), 135, text=label,
+                                          anchor="w", fill=ACCENT if active else MUTED, font=f)
+            if not active:
+                hover = self._hover_chip(chip, [txt], normal=th.CHIP, hot=th.CHIP_HOVER,
+                                         normal_fg=MUTED, hot_fg=TEXT)
+                self._group([chip, txt], lambda k=key: self.set_tab(k), hover)
+            else:
+                self._group([chip, txt, dot], lambda k=key: self.set_tab(k))
+            x += width + 10
 
-        area = (20, 118, w - 20, h - 16)
+        area = (30, 170, w - 30, h - 22)
         if self.tab == "musik":
             self._draw_music(*area)
         elif self.tab == "widgets":
@@ -266,166 +334,231 @@ class NotchWindow:
         else:
             self._draw_info(*area)
 
-    # -- Tabs ---------------------------------------------------------------
+    # -- Musik ---------------------------------------------------------------
     def _draw_music(self, x1, y1, x2, y2):
         media = self.media.snapshot() if self.media else {}
-        cover_size = 150
-        cx, cy = x1 + 20, y1 + 30
-        self._rounded(cx, cy, cx + cover_size, cy + cover_size, 18, SURFACE3, BORDER)
-        cover = media.get("cover")
-        key = (media.get("title"), media.get("artist"))
+        size = 166
+        cx, cy = x1, y1 + 8
+
+        key = (media.get("title"), media.get("artist"), bool(media.get("active")))
         if key != self._cover_key:
             self._cover_key = key
             self._cover_ref = None
+            cover = media.get("cover") if media.get("active") else None
             if cover is not None and ImageTk is not None:
                 try:
-                    thumb = cover.copy()
-                    thumb.thumbnail((cover_size - 8, cover_size - 8))
-                    self._cover_ref = ImageTk.PhotoImage(thumb)
+                    rounded = th.cover(cover, size, 22)
+                    if rounded is not None:
+                        self._cover_ref = ImageTk.PhotoImage(rounded)
                 except Exception:
                     self._cover_ref = None
+            if self._cover_ref is None:
+                self._cover_ref = self._placeholder_cover(size)
+
         if self._cover_ref is not None:
-            self.canvas.create_image(cx + cover_size // 2, cy + cover_size // 2,
-                                     image=self._cover_ref)
-        if self._cover_ref is None:
-            self.canvas.create_text(cx + cover_size // 2, cy + cover_size // 2, text="♪",
-                                    fill=MUTED, font=(FONT, 44, "bold"))
-        tx = cx + cover_size + 24
+            self.canvas.create_image(cx, cy, image=self._cover_ref, anchor="nw")
+
+        tx = cx + size + 26
+        col_w = x2 - tx
+
         if media.get("active"):
             title = (media.get("title") or "Unbekannter Titel").strip()
             artist = (media.get("artist") or "Unbekannter Künstler").strip()
-            self.canvas.create_text(tx, cy + 6, text=title[:34] + ("…" if len(title) > 34 else ""),
-                                    anchor="nw", fill=TEXT, font=(FONT, 18, "bold"),
-                                    width=306)
-            self.canvas.create_text(tx, cy + 56, text=artist[:40], anchor="nw", fill=ACCENT,
-                                    font=(FONT, 12))
+            self.canvas.create_text(tx, cy + 2, text="JETZT LÄUFT", anchor="nw",
+                                    fill=th.hexc(th.DIM), font=(FONT, 8, "bold"))
+            self.canvas.create_text(tx, cy + 20, text=title, anchor="nw", fill=TEXT,
+                                    font=(FONT, 19, "bold"), width=col_w)
+            self.canvas.create_text(tx, cy + 58, text=artist[:44], anchor="nw", fill=ACCENT,
+                                    font=(FONT, 11))
+
             pos = media.get("position") or 0
             dur = media.get("duration") or 0
-            bar_y = cy + 96
             fraction = max(0.0, min(1.0, pos / dur)) if dur > 0 else 0.0
-            # Wellen-Fortschritt: kleine Sinuswelle, links in Akzentfarbe.
-            step, total, amp = 10, 300, 4
-            for offset in range(0, total, step):
-                x1 = tx + offset
-                x2 = tx + min(total, offset + step)
-                y1 = bar_y + int(amp * math.sin(offset / 14.0))
-                y2 = bar_y + int(amp * math.sin((offset + step) / 14.0))
-                done = fraction > 0 and offset <= total * fraction
-                self.canvas.create_line(x1, y1, x2, y2, fill=ACCENT if done else BORDER,
-                                        width=3)
-            self.canvas.create_text(tx, bar_y + 14, text=fmt_time(pos), anchor="nw",
-                                    fill=MUTED, font=(FONT, 10))
-            self.canvas.create_text(tx + 300, bar_y + 14, text=fmt_time(dur), anchor="ne",
-                                    fill=MUTED, font=(FONT, 10))
+            wave_y = cy + 100
+            amplitude = 3.4
+            phase = (time.time() % 6.0) * 0.5
+            step = 6
+            for offset in range(0, int(col_w) - step, step):
+                done = dur > 0 and offset <= (col_w - step) * fraction
+                y_a = wave_y + amplitude * math.sin(offset / 13.0 + phase)
+                y_b = wave_y + amplitude * math.sin((offset + step) / 13.0 + phase)
+                self.canvas.create_line(tx + offset, y_a, tx + offset + step, y_b,
+                                        fill=ACCENT if done else "#33405A", width=2)
+            self.canvas.create_text(tx, wave_y + 14, text=fmt_time(pos), anchor="nw",
+                                    fill=MUTED, font=(FONT, 9))
+            self.canvas.create_text(tx + col_w, wave_y + 14, text=fmt_time(dur), anchor="ne",
+                                    fill=MUTED, font=(FONT, 9))
         else:
-            self.canvas.create_text(tx, cy + 20, text="Keine Wiedergabe", anchor="nw",
-                                    fill=TEXT, font=(FONT, 17, "bold"))
-            self.canvas.create_text(tx, cy + 54, text="Starte Musik in einer App – Titel, "
+            self.canvas.create_text(tx, cy + 2, text="MUSIK", anchor="nw",
+                                    fill=th.hexc(th.DIM), font=(FONT, 8, "bold"))
+            self.canvas.create_text(tx, cy + 22, text="Keine Wiedergabe", anchor="nw",
+                                    fill=TEXT, font=(FONT, 19, "bold"))
+            self.canvas.create_text(tx, cy + 58, text="Starte Musik in einer App – Titel, "
                                                       "Künstler und Cover erscheinen hier.",
-                                    anchor="nw", fill=MUTED, font=(FONT, 11), width=290)
+                                    anchor="nw", fill=MUTED, font=(FONT, 10), width=col_w)
 
-        # Steuerung
-        buttons = (("⏮", "previous", 40), ("⏯", "play_pause", 0), ("⏭", "next", -40))
-        base_x, base_y = (x1 + x2) // 2 - 128, y2 - 70
-        for label, action, offset in buttons:
-            bx = base_x + 76 + offset
-            circle = self.canvas.create_oval(bx - 26, base_y - 26, bx + 26, base_y + 26,
-                                             fill=ACCENT if action == "play_pause" else SURFACE3,
-                                             outline=BORDER)
-            icon = self.canvas.create_text(bx, base_y, text=label, fill=ON_ACCENT if
-                                           action == "play_pause" else TEXT,
-                                           font=("Segoe UI Symbol", 17))
-            for item in (circle, icon):
-                self.canvas.tag_bind(item, "<Button-1>", lambda e, a=action: self.control(a))
-        self.canvas.create_text(x1 + 4, y2 - 36, text="Klick auf die Tasten steuert den "
-                                                     "aktiven Player.", anchor="w",
-                                fill=MUTED, font=(FONT, 10))
+        # Steuerung: zwei Glas-Kreise und ein Akzent-Kreis
+        base_y = y2 - 74
+        center_x = (cx + x2) // 2
+        controls = (("\uE892", "previous", 24, False),
+                    ("\uE769" if media.get("playing") else "\uE768", "play_pause", 29, True),
+                    ("\uE893", "next", 24, False))
+        offsets = (-84, 0, 84)
+        for (glyph, action, radius, primary), offset in zip(controls, offsets):
+            bx = center_x + offset
+            if primary:
+                self.canvas.create_oval(bx - radius - 5, base_y - radius - 5,
+                                        bx + radius + 5, base_y + radius + 5,
+                                        fill="", outline="#1E4C63", width=1)
+                circle = self.canvas.create_oval(bx - radius, base_y - radius,
+                                                 bx + radius, base_y + radius,
+                                                 fill=ACCENT, outline="")
+                icon = self.canvas.create_text(bx, base_y, text=glyph, fill="#071722",
+                                               font=(ICON, 15))
+            else:
+                circle = self.canvas.create_oval(bx - radius, base_y - radius,
+                                                 bx + radius, base_y + radius,
+                                                 fill=th.CHIP, outline=th.CHIP_BORDER)
+                icon = self.canvas.create_text(bx, base_y, text=glyph, fill=TEXT,
+                                               font=(ICON, 12))
+            self._group([circle, icon], lambda a=action: self.control(a))
+            self.canvas.tag_bind(icon, "<Enter>", lambda e: self.canvas.configure(cursor="hand2"))
+            self.canvas.tag_bind(icon, "<Leave>", lambda e: self.canvas.configure(cursor=""))
+        self.canvas.create_text(x1 + 2, y2 - 6, text="Die Tasten steuern den aktiven Player "
+                                                     "– Leertaste pausiert ebenfalls.",
+                                anchor="sw", fill=th.hexc(th.DIM), font=(FONT, 9))
 
+    def _placeholder_cover(self, size):
+        """Ohne Cover: gerundete Fläche mit Schallplatte statt leerem Kasten."""
+        try:
+            from PIL import Image, ImageDraw
+        except Exception:
+            return None
+        img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(img)
+        for y in range(size):
+            t = y / max(1, size - 1)
+            draw.line([(0, y), (size, y)], fill=th.mix((36, 52, 78), (18, 24, 36), t) + (255,))
+        center = size / 2
+        for radius in (size * 0.38, size * 0.33, size * 0.28):
+            draw.ellipse((center - radius, center - radius, center + radius, center + radius),
+                         outline=(60, 74, 98, 160), width=1)
+        label_r = size * 0.12
+        draw.ellipse((center - label_r, center - label_r, center + label_r, center + label_r),
+                     fill=th.ACCENT + (210,))
+        draw.ellipse((center - 3, center - 3, center + 3, center + 3), fill=(10, 16, 24, 255))
+        rounded = th.cover(img, size, 22)
+        if rounded is None or ImageTk is None:
+            return None
+        return ImageTk.PhotoImage(rounded)
+
+    # -- Widgets -------------------------------------------------------------
     def _draw_widgets(self, x1, y1, x2, y2):
         battery = self._battery_state()
         ping = self.ping.state() if self.ping else {}
-        rows = []
+        widgets = self.cfg.get("widgets") if isinstance(self.cfg.get("widgets"), dict) else {}
+        now = time.localtime()
+
+        percent = None if battery is None else battery.get("percent")
         if battery is None:
-            rows.append(("Akku", "Kein Akku erkannt", MUTED))
+            battery_value, battery_sub, battery_color = "–", "Kein Akku erkannt", MUTED
         else:
-            percent = battery.get("percent")
-            label = "wird geladen" if battery.get("charging") else "im Akkubetrieb"
-            rows.append(("Akku", f"{'–' if percent is None else str(percent) + ' %'} · {label}",
-                         ACCENT if battery.get("charging") else TEXT))
+            battery_value = "–" if percent is None else f"{percent} %"
+            battery_sub = "wird geladen" if battery.get("charging") else "im Akkubetrieb"
+            battery_color = OK if battery.get("charging") else TEXT
+
         ms = ping.get("ms")
         if ms is None:
-            rows.append(("Netz", "keine Verbindung", MUTED))
+            ping_value, ping_sub, ping_color = "–", "keine Verbindung", MUTED
         else:
-            color = ACCENT if ms < 60 else ("#f5bf3f" if ms < 150 else DANGER)
-            rows.append(("Ping", f"{int(round(ms))} ms", color))
-        now = time.localtime()
-        rows.append(("Uhr", time.strftime("%H:%M:%S", now), TEXT))
-        rows.append(("Datum", f"{WEEK[now.tm_wday]}, {now.tm_mday}. {MONTH[now.tm_mon - 1]}", MUTED))
-        y = y1 + 18
-        for name, value, color in rows:
-            self.canvas.create_text(x1 + 20, y, text=name, anchor="w", fill=MUTED,
-                                    font=(FONT, 11))
-            self.canvas.create_text(x1 + 150, y, text=value, anchor="w", fill=color,
-                                    font=(FONT, 13, "bold"))
-            y += 40
-        widgets = self.cfg.get("widgets") if isinstance(self.cfg.get("widgets"), dict) else {}
-        state = []
-        for key, label in (("music", "Musik"), ("battery", "Akku"), ("ping", "Ping")):
-            state.append(f"{label}: {'an' if widgets.get(key) else 'aus'}")
-        self.canvas.create_text(x1 + 20, y + 6, text=" · ".join(state), anchor="w",
-                                fill=MUTED, font=(FONT, 10))
-        self.canvas.create_text(x1 + 20, y + 32, text=f"Day-Clock: "
-                                                     f"{widgets.get('clock_style', 'Gestapelt')}",
-                                anchor="w", fill=MUTED, font=(FONT, 10))
-        self.canvas.create_text(x1 + 20, y + 58, text="Alles einzeln in Wallura → Einstellungen "
-                                                      "→ Desktop-Extras.", anchor="w", fill=MUTED,
-                                font=(FONT, 10))
+            ping_value = f"{int(round(ms))} ms"
+            ping_sub = (ping.get("host") or "Ping")[:26]
+            ping_color = OK if ms < 60 else (WARN if ms < 150 else DANGER)
 
+        on = [label for key, label in (("music", "Musik"), ("battery", "Akku"), ("ping", "Ping"))
+              if widgets.get(key)]
+
+        cards = ((0, 0, "AKKU", battery_value, battery_sub, battery_color, percent),
+                 (1, 0, "PING", ping_value, ping_sub, ping_color, None),
+                 (0, 1, "UHRZEIT", time.strftime("%H:%M", now),
+                  f"{WEEK[now.tm_wday]}, {now.tm_mday}. {MONTH[now.tm_mon - 1]}", TEXT, None),
+                 (1, 1, "WIDGETS", f"{len(on)} von 3",
+                  (" · ".join(on) if on else "alle aus")
+                  + f"\nDay-Clock: {widgets.get('clock_style', 'Gestapelt')}",
+                  TEXT if on else MUTED, None))
+        card_w = (x2 - x1 - 14) // 2
+        card_h = 122
+        for col, row, label, value, sub, color, fill_percent in cards:
+            cx = x1 + col * (card_w + 14)
+            cy = y1 + row * (card_h + 12)
+            self._chip(cx, cy, cx + card_w, cy + card_h, 16, "normal")
+            self.canvas.create_rectangle(cx + 1, cy + 18, cx + 4, cy + card_h - 18,
+                                         fill=ACCENT, outline="")
+            self.canvas.create_text(cx + 20, cy + 18, text=label, anchor="nw",
+                                    fill=th.hexc(th.DIM), font=(FONT, 8, "bold"))
+            self.canvas.create_text(cx + 20, cy + 36, text=value, anchor="nw", fill=color,
+                                    font=(FONT, 24, "bold"))
+            self.canvas.create_text(cx + 20, cy + 78, text=sub, anchor="nw", fill=MUTED,
+                                    font=(FONT, 9), width=card_w - 40)
+            if fill_percent is not None:
+                segs = 16
+                usable = card_w - 40
+                seg_w = usable / segs
+                filled = int(round(segs * max(0, min(100, fill_percent)) / 100.0))
+                for i in range(segs):
+                    sx = cx + 20 + i * seg_w
+                    self.canvas.create_rectangle(sx, cy + 100, sx + seg_w - 3, cy + 106,
+                                                 fill=ACCENT if i < filled else "#2A3448",
+                                                 outline="")
+
+
+
+    # -- Schnellzugriff -------------------------------------------------------
     def _draw_links(self, x1, y1, x2, y2):
-        entries = (("Ordner", "shell:Downloads"),
-                   ("Einstellungen", "ms-settings:"),
-                   ("Sound", "ms-settings:sound"),
-                   ("Netzwerk", "ms-settings:network"),
-                   ("Mitteilungen", "ms-settings:notifications"),
-                   ("Zwischenablage", "ms-settings:clipboard"),
-                   ("Telefon", "ms-settings:mobile-devices"),
-                   ("Bluetooth", "ms-settings:bluetooth"),
-                   ("Wallura öffnen", ""),
-                   ("Desktop-Extras", ""))
-        gap = 10
-        col_w = (x2 - x1 - 12 - gap) // 2
-        for index, (label, uri) in enumerate(entries):
+        gap = 12
+        col_w = (x2 - x1 - gap) // 2
+        row_h = 46
+        for index, (label, glyph, uri) in enumerate(LINKS):
             col, row = index % 2, index // 2
-            x = x1 + 8 + col * (col_w + gap)
-            y = y1 + 2 + row * 56
-            box = self.canvas.create_polygon(round_points(x, y, x + col_w, y + 48, 12),
-                                             smooth=True, fill=SURFACE3, outline=BORDER)
-            text = self.canvas.create_text(x + 16, y + 24, text=label, anchor="w", fill=TEXT,
-                                           font=(FONT, 11))
+            cx = x1 + col * (col_w + gap)
+            cy = y1 + 2 + row * (row_h + 8)
+            chip = self._chip(cx, cy, cx + col_w, cy + row_h, 14, "normal")
+            icon = self.canvas.create_text(cx + 22, cy + row_h // 2, text=glyph,
+                                           anchor="center", fill=ACCENT, font=(ICON, 12))
+            text = self.canvas.create_text(cx + 44, cy + row_h // 2, text=label, anchor="w",
+                                           fill=TEXT, font=(FONT, 10))
             if uri:
-                handler = lambda e, u=uri: self._open(u)
+                action = lambda u=uri: self._open(u)
             elif label.startswith("Wallura"):
-                handler = lambda e: self._app()
+                action = self._app
             else:
-                handler = lambda e: self._extras()
-            for item in (box, text):
-                self.canvas.tag_bind(item, "<Button-1>", handler)
+                action = self._extras
+            hover = self._hover_chip(chip, [text], normal=th.CHIP, hot=th.CHIP_HOVER,
+                                     normal_fg=TEXT, hot_fg=ACCENT)
+            self._group([chip, icon, text], action, hover)
 
+    # -- Info ----------------------------------------------------------------
     def _draw_info(self, x1, y1, x2, y2):
-        lines = [f"Wallura {self.version}".strip(),
-                 "Notch, Taskleiste und Widgets sind eigene Designs von Wallura.",
-                 "Taskleiste: eigener Infobereich mit Netzwerk, Lautstärke und Mitteilungen.",
-                 "Der Notch stiehlt keiner Anwendung den Fokus (NOACTIVATE).",
-                 "Bei Vollbild-Apps und im Akkubetrieb blenden sich die Elemente aus.",
-                 "Alles lässt sich in den Einstellungen einzeln abschalten."]
-        y = y1 + 18
-        for i, line in enumerate(lines):
-            self.canvas.create_text(x1 + 20, y, text=line, anchor="nw", fill=TEXT if i == 0 else MUTED,
-                                    font=(FONT, 14 if i == 0 else 11, "bold" if i == 0 else "normal"),
-                                    width=(x2 - x1) - 40)
-            y += 46 if i == 0 else 34
+        self._chip(x1, y1 + 2, x2, y1 + 96, 16, "normal")
+        self.canvas.create_text(x1 + 22, y1 + 18, text="Wallura", anchor="nw", fill=TEXT,
+                                font=(FONT, 17, "bold"))
+        self.canvas.create_text(x1 + 22, y1 + 46, text=f"Version {self.version}".strip(),
+                                anchor="nw", fill=ACCENT, font=(FONT, 10))
+        self.canvas.create_text(x1 + 22, y1 + 66, text="Notch, Taskleiste und Widgets sind "
+                                                      "eigene Designs von Wallura.",
+                                anchor="nw", fill=MUTED, font=(FONT, 9), width=x2 - x1 - 44)
+        lines = ("Klicks erreichen den Notch, ohne der laufenden App den Fokus zu nehmen.",
+                 "Bei Vollbild-Apps blenden sich Leiste und Notch automatisch aus.",
+                 "Der Infobereich öffnet Netzwerk, Sound und Mitteilungen in Windows.",
+                 "Alles lässt sich unter Einstellungen → Desktop-Extras abschalten.")
+        y = y1 + 116
+        for line in lines:
+            self.canvas.create_oval(x1 + 24, y + 4, x1 + 29, y + 9, fill=ACCENT, outline="")
+            self.canvas.create_text(x1 + 40, y, text=line, anchor="nw", fill=MUTED,
+                                    font=(FONT, 9), width=x2 - x1 - 60)
+            y += 34
 
-    # -- Aktionen -----------------------------------------------------------
+    # -- Aktionen -------------------------------------------------------------
     def _battery_state(self):
         now = time.time()
         if now - self._battery_at >= 5.0:
@@ -449,7 +582,6 @@ class NotchWindow:
         self.toggle(False)
 
     def _extras(self):
-        """Wallura öffnen; die Desktop-Extras stehen in den Einstellungen."""
         self._app()
 
     def control(self, action):
@@ -463,7 +595,7 @@ class NotchWindow:
 
     def after_refresh(self):
         if self.win is not None:
-            self.win.after(250, self.draw)
+            self.win.after(300, self.draw)
 
     def set_tab(self, key):
         if key not in [t[0] for t in TABS]:
@@ -477,9 +609,8 @@ class NotchWindow:
             self._place()
             self.draw()
 
-    # -- Takt ---------------------------------------------------------------
+    # -- Takt ----------------------------------------------------------------
     def tick(self):
-        """Wird von der App jede Sekunde aufgerufen (nur wenn der Notch an ist)."""
         if self.win is None:
             return
         try:
@@ -501,8 +632,8 @@ class NotchWindow:
                 self.draw()
             else:
                 media = self.media.snapshot() if self.media else {}
-                now = time.strftime("%H:%M")
-                signature = (now, media.get("title") if media.get("active") else "",
+                signature = (time.strftime("%H:%M"),
+                             media.get("title") if media.get("active") else "",
                              media.get("playing"))
                 if signature != self._collapsed_text:
                     self._collapsed_text = signature

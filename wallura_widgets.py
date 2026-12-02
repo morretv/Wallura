@@ -92,6 +92,19 @@ def ass_rect(x, y, w, h, rgb, alpha=0, radius=8):
             f"\\bord0\\shad0}}{path}{{\\p0}}")
 
 
+def ass_rect_stroke(x, y, w, h, rgb, alpha=0x20, radius=14, width=1):
+    """Nur die Kontur eines abgerundeten Rechtecks (Glas-Kante)."""
+    x, y, w, h = int(x), int(y), max(1, int(w)), max(1, int(h))
+    r = max(0, min(int(radius), w // 2, h // 2))
+    path = (f"m {r} 0 l {w - r} 0 b {w} 0 {w} {r} {w} {r} "
+            f"l {w} {h - r} b {w} {h} {w - r} {h} {w - r} {h} "
+            f"l {r} {h} b 0 {h} 0 {h - r} 0 {h - r} "
+            f"l 0 {r} b 0 0 {r} 0 {r} 0")
+    return (f"{{\\an7\\pos({x},{y})\\p1\\1a&HFF&\\bord{max(1, int(width))}"
+            f"\\3c{ass_color(rgb)}\\3a&H{min(255, max(0, int(alpha))):02X}&\\shad0}}"
+            f"{path}{{\\p0}}")
+
+
 def ass_circle(cx, cy, radius, rgb, alpha=0, segments=28):
     """Kreis als ASS-Polygon (Vinyl-Scheibe)."""
     points = []
@@ -102,6 +115,19 @@ def ass_circle(cx, cy, radius, rgb, alpha=0, segments=28):
     path = "m " + " l ".join(points)
     return (f"{{\\an7\\pos({int(cx - radius)},{int(cy - radius)})\\p1"
             f"\\c{ass_color(rgb)}{ass_alpha(alpha)}\\bord0\\shad0}}{path}{{\\p0}}")
+
+
+def ass_circle_ring(cx, cy, radius, rgb, alpha=0x30, segments=40, width=1):
+    """Kreis nur als Kontur – die Rillen der Vinyl-Scheibe."""
+    points = []
+    for i in range(segments):
+        angle = (2.0 * math.pi * i) / segments
+        points.append(f"{int(radius + radius * math.cos(angle))} "
+                      f"{int(radius + radius * math.sin(angle))}")
+    path = "m " + " l ".join(points)
+    return (f"{{\\an7\\pos({int(cx - radius)},{int(cy - radius)})\\p1\\1a&HFF&"
+            f"\\bord{max(1, int(width))}\\3c{ass_color(rgb)}"
+            f"\\3a&H{min(255, max(0, int(alpha))):02X}&\\shad0}}{path}{{\\p0}}")
 
 
 def fmt_seconds(value):
@@ -136,89 +162,128 @@ def build_widget_events(widgets, state, width=1920, height=1080, font="Segoe UI"
     scale = H / 1080.0
     margin = max(18, int(min(W, H) * 0.045))
     events = []
-    bottom = H - margin
 
-    # -- Musik-Widget unten links -----------------------------------------
+    # -- Musik-Widget unten links: Glaskarte mit Vinyl --------------------
     if widgets.get("music"):
         media = state.get("media") or {}
         active = bool(media.get("active"))
-        card_w, card_h = int(420 * scale), int(128 * scale)
+        card_w, card_h = int(430 * scale), int(134 * scale)
         x, y = margin, H - margin - card_h
-        events.append(ass_rect(x, y, card_w, card_h, PANEL_RGB, alpha=0x50, radius=int(20 * scale)))
-        vinyl_cx, vinyl_cy = x + int(62 * scale), y + card_h // 2
-        vinyl_r = int(44 * scale)
-        events.append(ass_circle(vinyl_cx, vinyl_cy, vinyl_r, (24, 26, 32), alpha=0x20))
-        events.append(ass_circle(vinyl_cx, vinyl_cy, int(vinyl_r * 0.62), (46, 50, 60), alpha=0x10))
+        radius = int(22 * scale)
+        events.append(ass_rect(x, y, card_w, card_h, PANEL_RGB, alpha=0x54, radius=radius))
+        events.append(ass_rect_stroke(x, y, card_w, card_h, (255, 255, 255), alpha=0xE8,
+                                      radius=radius, width=1))
+        events.append(ass_rect(x + radius, y + 1, card_w - 2 * radius,
+                               max(1, int(1 * scale)), (255, 255, 255), alpha=0xC8, radius=1))
+        events.append(ass_rect(x, y + int(18 * scale), max(2, int(3 * scale)),
+                               card_h - int(36 * scale), ACCENT_RGB, alpha=0x60, radius=2))
+        vinyl_cx, vinyl_cy = x + int(66 * scale), y + card_h // 2
+        vinyl_r = int(46 * scale)
+        events.append(ass_circle(vinyl_cx, vinyl_cy, vinyl_r, (10, 12, 18), alpha=0x10))
+        for factor, ring_alpha in ((0.94, 0x38), (0.78, 0x42), (0.60, 0x4C), (0.44, 0x54)):
+            events.append(ass_circle_ring(vinyl_cx, vinyl_cy, int(vinyl_r * factor),
+                                          (150, 170, 200), alpha=ring_alpha,
+                                          width=max(1, int(scale))))
         events.append(ass_circle(vinyl_cx, vinyl_cy, int(vinyl_r * 0.30), ACCENT_RGB))
-        events.append(ass_circle(vinyl_cx, vinyl_cy, int(vinyl_r * 0.07), PANEL_RGB))
-        tx = x + int(124 * scale)
+        events.append(ass_circle(vinyl_cx, vinyl_cy, int(vinyl_r * 0.06), (10, 12, 18)))
+        tx = x + int(132 * scale)
         if active:
             title = (media.get("title") or "").strip() or "Unbekannter Titel"
             artist = (media.get("artist") or "").strip()
-            if len(title) > 34:
-                title = title[:33].rstrip() + "…"
-            if len(artist) > 40:
-                artist = artist[:39].rstrip() + "…"
-            events.append(ass_text(title, tx, y + int(30 * scale), int(30 * scale), TEXT_RGB,
+            if len(title) > 32:
+                title = title[:31].rstrip() + "…"
+            if len(artist) > 38:
+                artist = artist[:37].rstrip() + "…"
+            events.append(ass_text("JETZT LÄUFT", tx, y + int(16 * scale), int(14 * scale),
+                                   (112, 124, 142), font, True))
+            events.append(ass_text(title, tx, y + int(34 * scale), int(29 * scale), TEXT_RGB,
                                    font, True))
-            events.append(ass_text(artist or "Unbekannter Künstler", tx, y + int(66 * scale),
-                                   int(21 * scale), ACCENT_RGB, font))
+            events.append(ass_text(artist or "Unbekannter Künstler", tx, y + int(70 * scale),
+                                   int(19 * scale), ACCENT_RGB, font))
             pos = media.get("position") or 0
             dur = media.get("duration") or 0
-            line_y = y + card_h - int(26 * scale)
-            bar_w = card_w - int(140 * scale)
-            events.append(ass_rect(tx, line_y, bar_w, max(3, int(4 * scale)), (70, 76, 90),
-                                   alpha=0x30, radius=2))
+            line_y = y + card_h - int(24 * scale)
+            bar_w = card_w - int(150 * scale)
+            events.append(ass_rect(tx, line_y, bar_w, max(3, int(4 * scale)), (72, 78, 94),
+                                   alpha=0x3C, radius=2))
             if dur > 0:
-                filled = max(2, int(bar_w * min(1.0, pos / dur)))
-                events.append(ass_rect(tx, line_y, filled, max(3, int(4 * scale)), ACCENT_RGB,
-                                       radius=2))
-                events.append(ass_text(f"{fmt_seconds(pos)} / {fmt_seconds(dur)}",
-                                       tx + bar_w + int(10 * scale), line_y - int(8 * scale),
-                                       int(17 * scale), MUTED_RGB, font))
+                fraction = max(0.0, min(1.0, pos / dur))
+            else:
+                fraction = 0.0
+            filled = max(2, int(bar_w * fraction))
+            events.append(ass_rect(tx, line_y, filled, max(3, int(4 * scale)), ACCENT_RGB,
+                                   radius=2))
+            if fraction > 0:
+                events.append(ass_circle(tx + filled, line_y + max(2, int(2 * scale)),
+                                         max(2, int(3 * scale)), ACCENT_RGB))
+            events.append(ass_text(f"{fmt_seconds(pos)} / {fmt_seconds(dur)}",
+                                   tx + bar_w + int(10 * scale), line_y - int(8 * scale),
+                                   int(16 * scale), MUTED_RGB, font))
             events.append(ass_text("⏸" if media.get("playing") else "▶",
-                                   x + card_w - int(34 * scale), y + int(14 * scale),
-                                   int(22 * scale), MUTED_RGB, "Segoe UI Symbol"))
+                                   x + card_w - int(30 * scale), y + int(16 * scale),
+                                   int(19 * scale), MUTED_RGB, "Segoe UI Symbol"))
         else:
-            events.append(ass_text("Keine Wiedergabe", tx, y + int(40 * scale),
-                                   int(24 * scale), MUTED_RGB, font))
+            events.append(ass_text("Keine Wiedergabe", tx, y + int(36 * scale),
+                                   int(24 * scale), TEXT_RGB, font, True))
             events.append(ass_text("Musik starten – das Widget zeigt Titel und Künstler.",
-                                   tx, y + int(74 * scale), int(17 * scale), MUTED_RGB, font))
+                                   tx, y + int(72 * scale), int(16 * scale), MUTED_RGB, font))
 
-    # -- Akku unten rechts -------------------------------------------------
+    # -- System-Karten unten rechts: Akku und Ping ------------------------
+    card_w2 = int(216 * scale)
+    cursor_y = H - margin
+    card_radius = int(16 * scale)
+    if widgets.get("ping"):
+        ping = state.get("ping") or {}
+        ms = ping.get("ms")
+        h2 = int(58 * scale)
+        x2 = W - margin - card_w2
+        y2 = cursor_y - h2
+        events.append(ass_rect(x2, y2, card_w2, h2, PANEL_RGB, alpha=0x54, radius=card_radius))
+        events.append(ass_rect_stroke(x2, y2, card_w2, h2, (255, 255, 255), alpha=0xE8,
+                                      radius=card_radius, width=1))
+        if ms is None:
+            value, color, host = "–", MUTED_RGB, "keine Verbindung"
+        else:
+            value, color = f"{int(round(ms))} ms", ping_color(ms)
+            host = (ping.get("host") or "Ping")[:24]
+        events.append(ass_circle(x2 + int(22 * scale), y2 + h2 // 2, max(3, int(4 * scale)), color))
+        events.append(ass_text("PING", x2 + int(36 * scale), y2 + int(10 * scale),
+                               int(12 * scale), (112, 124, 142), font, True))
+        events.append(ass_text(value, x2 + int(36 * scale), y2 + int(25 * scale),
+                               int(19 * scale), color, font, True))
+        events.append(ass_text(host, x2 + card_w2 - int(14 * scale), y2 + int(22 * scale),
+                               int(13 * scale), MUTED_RGB, font, align=9))
+        cursor_y = y2 - int(8 * scale)
     if widgets.get("battery"):
         battery = state.get("battery")
-        x_right = W - margin
+        h3 = int(70 * scale)
+        x3 = W - margin - card_w2
+        y3 = cursor_y - h3
+        events.append(ass_rect(x3, y3, card_w2, h3, PANEL_RGB, alpha=0x54, radius=card_radius))
+        events.append(ass_rect_stroke(x3, y3, card_w2, h3, (255, 255, 255), alpha=0xE8,
+                                      radius=card_radius, width=1))
+        events.append(ass_text("AKKU", x3 + int(16 * scale), y3 + int(10 * scale),
+                               int(12 * scale), (112, 124, 142), font, True))
         if battery is None:
-            events.append(ass_text("Kein Akku", x_right, bottom - int(34 * scale),
-                                   int(19 * scale), MUTED_RGB, font, align=3))
+            events.append(ass_text("Kein Akku erkannt", x3 + int(16 * scale),
+                                   y3 + int(28 * scale), int(15 * scale), MUTED_RGB, font))
         else:
             percent = battery.get("percent")
             percent = 100 if percent is None else max(0, min(100, int(percent)))
             color = OK_RGB if percent > 30 else (WARN_RGB if percent > 12 else BAD_RGB)
+            events.append(ass_text(f"{percent} %", x3 + int(16 * scale), y3 + int(26 * scale),
+                                   int(22 * scale), TEXT_RGB, font, True))
             cap = "lädt" if battery.get("charging") else ""
-            label = f"{percent} %" + (f"  ·  {cap}" if cap else "")
-            events.append(ass_text(label, x_right, bottom - int(36 * scale), int(21 * scale),
-                                   color, font, True, align=3))
-            bar_w, bar_h = int(96 * scale), max(6, int(9 * scale))
-            bx = x_right - bar_w
-            events.append(ass_rect(bx, bottom - int(18 * scale), bar_w, bar_h, (60, 64, 76),
-                                   alpha=0x40, radius=bar_h // 2))
-            events.append(ass_rect(bx, bottom - int(18 * scale), max(3, int(bar_w * percent / 100)),
-                                   bar_h, color, radius=bar_h // 2))
-            bottom -= int(48 * scale)
+            if cap:
+                events.append(ass_text(cap, x3 + card_w2 - int(16 * scale), y3 + int(30 * scale),
+                                       int(13 * scale), OK_RGB, font, align=9))
+            bar_w, bar_h = card_w2 - int(32 * scale), max(4, int(5 * scale))
+            bx, by = x3 + int(16 * scale), y3 + h3 - int(18 * scale)
+            events.append(ass_rect(bx, by, bar_w, bar_h, (64, 70, 84), alpha=0x40,
+                                   radius=bar_h // 2))
+            events.append(ass_rect(bx, by, max(3, int(bar_w * percent / 100)), bar_h, color,
+                                   radius=bar_h // 2))
 
-    # -- Ping ---------------------------------------------------------------
-    if widgets.get("ping"):
-        ping = state.get("ping") or {}
-        ms = ping.get("ms")
-        x_right = W - margin
-        if ms is None:
-            events.append(ass_text("Ping –", x_right, bottom - int(30 * scale), int(19 * scale),
-                                   MUTED_RGB, font, align=3))
-        else:
-            events.append(ass_text(f"Ping {int(round(ms))} ms", x_right, bottom - int(30 * scale),
-                                   int(19 * scale), ping_color(ms), font, True, align=3))
     return events
 
 

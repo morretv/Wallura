@@ -77,10 +77,24 @@ Medien kommen über die Windows-Session-API (SMTC). Dafür steht `winsdk` in
 bleiben die Anzeigen leer, und die Medientasten (Play/Pause, Weiter, Zurück) wirken
 trotzdem. Der Installer-Build nimmt die Pakete über `--hidden-import` mit.
 
-Hinweis zur Glas-Optik: Echtes Acrylic-Blur ist mit einem tkinter-Canvas nicht
-sichtbar (der Canvas malt deckend darüber). Notch und Leiste nutzen deshalb eine
-halbtransparente Fläche mit feinem Rand; `wallura_glass.py` enthält die
-Windows-Aufrufe für Acrylic und Fensterrundung für Fenster ohne Canvas-Inhalt.
+## Glas-Optik
+
+Notch, Taskleiste, Seitenleiste und Widgets benutzen ein gemeinsames, gerendertes
+Glas-Material (`wallura_theme.py`): tiefer Farbverlauf, Frost von oben, zwei weiche
+Lichtblobs (Akzent und Violett), feine Körnung, Höhenlicht und eine gebrochene Kante.
+Innen liegen abgerundete Flächen in passenden Tönen – Chips, Karten, Kreise und
+Konturen statt aufgeklebter Rechtecke.
+
+Warum kein echtes Acrylic? Ein tkinter-Canvas malt deckend, ein Acrylic-Aufruf
+dahinter wäre unsichtbar. Ein Desktop-Screenshot als „eingefrorener Blur“ würde
+fremde Fenster und private Inhalte dauerhaft in der Leiste abbilden – das macht
+Wallura bewusst nicht. `wallura_glass.py` enthält weiterhin die Windows-Aufrufe für
+Acrylic und Fensterrundung, falls ein Fenster ohne Canvas-Inhalt dazukommt.
+
+Die Optik ist überall gleich aufgebaut: 30 px Rundung am Panel, 13 px an Knöpfen,
+Akzent `#5cc8ff`, Text `#f3f5f9`, gedämpft `#98a3b5`. Hover hellt die Fläche auf und
+färbt das Symbol im Akzent; aktive Elemente tragen einen Akzentpunkt bzw. eine
+Akzentkante.
 
 ## Pro Monitor ein eigenes Wallpaper
 
@@ -105,8 +119,21 @@ Updates gibt es nur in der installierten Version (.exe), nicht beim Start aus de
 
 ## Handy (Android)
 
-Im Ordner `android/` liegt die Android-App im gleichen Design: Videos importieren, per Favoriten-Stern
-sortieren, zufällig wählen, Lautstärke und Anpassung einstellen und das Ganze als Live-Wallpaper setzen.
+Im Ordner `android/` liegt die Android-App – aufgebaut wie die Desktop-Version. Oben schwebt die
+**Notch** als Glas-Pille mit Uhrzeit und laufendem Wallpaper; ein Tippen klappt das Panel mit vier
+Tabs auf: **Musik** (Cover, Titel, Wellen-Fortschritt, Pause/Weiter/Stopp), **Widgets** (Akku, Ping,
+Uhr, Bibliothek), **Schnellzugriff** (WLAN, Töne, Bluetooth, Display, Akku, Speicher, Apps, Wallpaper
+setzen, Datei hinzufügen, App-Info) und **Info** (Version, Statistik, Updates, GitHub).
+Unten liegt das schwebende **Dock** mit Mini-Player, Pause/Weiter/Stopp, Bibliothek, Einstellungen
+und Lautstärke.
+
+Das Glas wird auch hier **gerendert** (`Glass.java`): derselbe Farbverlauf, Frost, die zwei Lichtblobs,
+Körnung, Höhenlicht und gebrochene Kante wie in `wallura_theme.py` – keine Acrylic-Aufrufe, keine
+Screenshots fremder Fenster. Farben und Radien sind identisch (Akzent `#5cc8ff`, Text `#f3f5f9`,
+gedämpft `#98a3b5`).
+
+Dazu wie gehabt: Videos importieren, per Favoriten-Stern sortieren, zufällig wählen, Lautstärke und
+Anpassung einstellen und das Ganze als Live-Wallpaper setzen.
 Der automatische Wechsel (Aus / 5 / 15 / 30 / 60 Minuten) läuft auch auf dem Homescreen, wenn die App
 nicht geöffnet ist. Bei jedem Tag `v*` baut die CI die APK und hängt sie an das Release.
 
