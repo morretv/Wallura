@@ -117,6 +117,71 @@ Akzentkante.
 
 Updates gibt es nur in der installierten Version (.exe), nicht beim Start aus dem Quellcode.
 
+## Konten und Administrator
+
+Wallura kann mehrere lokale Konten verwalten (**Einstellungen → Benutzer**). Genau ein Konto ist
+Administrator: **MorreTv**. Die Rolle wird nicht lokal vergeben, sondern ausschließlich vom
+Konten-Server bestätigt. Beim Anmelden als MorreTv prüft der Server Name und Passwort gegen den
+serverseitigen Hash `ADMIN_PASSWORD_HASH` und gibt bei Erfolg ein Token mit 30 Tagen Laufzeit aus.
+Ohne dieses Token zeigt die App keine Admin-Funktionen, und die Konten-Übersicht bleibt verborgen –
+auch wenn in `accounts.json` etwas anderes steht. Alle anderen lokalen Konten sind normale Nutzer;
+ein früher vergebenes lokales Admin-Konto wird beim ersten Start auf „Nutzer“ herabgestuft, die
+Daten bleiben erhalten.
+
+Nur mit gültigem Admin-Token:
+
+- **Konten auf allen PCs** – Liste aller gemeldeten Konten mit PC-Name, Plattform, Version und
+  „zuletzt gesehen“
+- **Premium** setzen und entziehen, Konto **sperren**, **entsperren** oder **löschen**
+- **Passwort** eines Kontos zurücksetzen
+- **alle Tokens widerrufen** und das **eigene Admin-Passwort ändern**
+
+Einen Endpunkt, der einem anderen Konto die Admin-Rolle gibt, gibt es nicht. Premium und Sperre
+liegen auf dem Server: Die App holt den Stand beim Start und danach regelmäßig und merkt ihn sich
+nur zwischen, damit Änderungen auf allen PCs zeitnah ankommen.
+
+Das Admin-Token liegt unter Windows per DPAPI (`CryptProtectData`) verschlüsselt in der Config,
+nicht im Klartext. **Abmelden** in der Konten-Übersicht löscht es lokal und widerruft es auf dem
+Server.
+
+### Admin-Zugang einrichten
+
+1. Passwort-Hash erzeugen – Anleitung und Beispiel in [`cloud/README.md`](cloud/README.md).
+2. Den Hash auf dem Server als Secret `ADMIN_PASSWORD_HASH` setzen (niemals im Repo).
+3. Den Server in `cloud/` neu deployen.
+4. In der App mit **MorreTv** und dem zugehörigen Passwort anmelden. Danach ist die
+   Konten-Übersicht auf jedem PC verfügbar, auf dem du dich als MorreTv anmeldest.
+
+Reservierte Namen kann niemand registrieren – weder lokal noch auf dem Server: `MorreTv`, `admin`,
+`administrator`, `root`, `system`, `wallura` und `support`. Die Prüfung ignoriert Groß- und
+Kleinschreibung, Unicode-Schreibweisen (NFKC) sowie Leerzeichen, Punkte, Unterstriche und
+Bindestriche; `Morre.Tv`, `morre_tv` und `MORRETV` zählen also alle als belegt.
+
+## Sicherheit
+
+**Wer Administrator ist, entscheidet der Server.** Der Python-Client fragt die Rolle beim Server ab
+und zeigt Admin-Funktionen nur nach einer gültigen Anmeldung als MorreTv. Ein Eintrag in
+`accounts.json` reicht dafür nicht. Serverseitig durchgesetzt werden:
+
+- Admin-Anmeldung ausschließlich für MorreTv, mit konstanten Zeitvergleichen und ohne Hinweis
+  darauf, ob ein Name existiert (ohne gültiges Token: `401`)
+- reservierte Namen in normalisierter Form (siehe oben)
+- Premium und Sperre – der Client kann sie nur anzeigen, nicht selbst setzen
+- Token-Widerruf, Ablauf nach 30 Tagen und Rate-Limit pro IP und pro Konto mit Sperre nach
+  mehreren Fehlversuchen
+- HTTPS-Pflicht; Passwörter und Tokens erscheinen nicht in Logs
+- authentifizierte Anfragen laufen nie ohne Zertifikatsprüfung
+
+**Die ehrliche Grenze:** Wallura ist Open Source, und der Python-Client läuft auf fremden PCs. Wer
+seinen eigenen Rechner kontrolliert, kann den Client verändern und sich dort Admin-Oberflächen
+anzeigen lassen – das lässt sich technisch nicht verhindern. Geschützt sind die Serverdaten und die
+Konten-Übersicht: Ohne gültiges Token gibt es keine Kontodaten, keine Änderungen an Premium oder
+Sperre und keinen Zugriff auf die Übersicht. Ein manipulierter Client kann also Abläufe vortäuschen,
+aber nichts am Server bewirken.
+
+Klartext-Passwörter und der Admin-Hash stehen weder im Repo noch in der App; der Hash existiert nur
+als Server-Secret, das Admin-Token nur DPAPI-verschlüsselt auf dem jeweiligen PC.
+
 ## Handy (Android)
 
 Im Ordner `android/` liegt die Android-App – aufgebaut wie die Desktop-Version. Oben schwebt die

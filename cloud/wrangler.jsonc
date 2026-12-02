@@ -3,11 +3,20 @@
   "name": "wallura-accounts",
   "main": "worker.js",
   "compatibility_date": "2026-01-01",
+  // Konten, Sitzungen, Bibliotheken und Metadaten (bestehende Datenhaltung).
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "wallura-accounts",
       "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  // Datei-Ablage für mitgenommene Wallpaper-Videos (R2). Ohne Bindung laufen
+  // Konten und Bibliothek weiter, nur Uploads/Downloads antworten mit 503.
+  "r2_buckets": [
+    {
+      "binding": "FILES",
+      "bucket_name": "wallura-files"
     }
   ]
 }
