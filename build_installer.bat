@@ -1,10 +1,10 @@
 @echo off
 cd /d "%~dp0"
-echo ==== Wallura-Installer bauen ====
+echo ==== Wallura 3.0 (C#/.NET) - Installer bauen ====
 echo.
 
-where py >nul 2>nul
-if errorlevel 1 goto nopython
+where dotnet >nul 2>nul
+if errorlevel 1 goto nodotnet
 
 call :findiscc
 if defined ISCC goto build
@@ -18,27 +18,22 @@ pause
 exit /b 1
 
 :build
-echo [1/5] Python-Pakete installieren ...
-py -m pip install --upgrade pip
-py -m pip install -r requirements.txt pyinstaller
+echo [1/4] Tools (mpv, yt-dlp) laden ...
+where py >nul 2>nul
+if errorlevel 1 (python fetch_tools.py) else (py fetch_tools.py)
 if errorlevel 1 goto fail
 
-echo [2/5] Icon erstellen ...
-py make_icon.py
-if errorlevel 1 goto fail
-
-echo [3/5] Tools (mpv, yt-dlp) laden ...
-py fetch_tools.py
-if errorlevel 1 goto fail
-
-echo [4/5] Wallura.exe bauen ...
-rem winsdk (SMTC für Titel/Cover) ist nativ und wird dynamisch geladen -> mitnehmen.
-py -m PyInstaller --noconfirm --clean --onedir --windowed --name Wallura --icon wallura.ico --add-data "assets;assets" --collect-all customtkinter --hidden-import pystray._win32 --hidden-import winsdk --collect-submodules winsdk --hidden-import winrt.windows.media.control --hidden-import winrt.windows.storage.streams --hidden-import winrt.windows.foundation --hidden-import winrt.windows.foundation.collections wallura.py
-if errorlevel 1 goto fail
-
-echo [5/5] Installer erstellen ...
-for /f "delims=" %%v in ('py get_version.py') do set "APPVER=%%v"
+echo [2/4] Wallura.exe bauen (self-contained, Einzeldatei) ...
+for /f "delims=" %%v in ('powershell -NoProfile -Command "([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version"') do set "APPVER=%%v"
+if "%APPVER%"=="" set "APPVER=3.0.0"
 echo Version: %APPVER%
+dotnet publish src\Wallura.App\Wallura.App.csproj -c Release -r win-x64 --self-contained true -p:Version=%APPVER% -p:DebugType=none -o dist\Wallura
+if errorlevel 1 goto fail
+
+echo [3/4] Pruefen ...
+if not exist "dist\Wallura\Wallura.exe" goto fail
+
+echo [4/4] Installer erstellen ...
 "%ISCC%" /DAppVer=%APPVER% Wallura.iss
 if errorlevel 1 goto fail
 
@@ -49,11 +44,11 @@ explorer "%~dp0installer"
 pause
 exit /b 0
 
-:nopython
-echo Python fehlt - installiere es mit winget ...
-winget install -e --id Python.Python.3.12 --silent --accept-source-agreements --accept-package-agreements
+:nodotnet
+echo Das .NET 10 SDK fehlt - installiere es mit winget ...
+winget install -e --id Microsoft.DotNet.SDK.10 --silent --accept-source-agreements --accept-package-agreements
 echo.
-echo Python wurde installiert. Bitte dieses Fenster schliessen und die Datei NOCH EINMAL starten.
+echo Danach dieses Fenster schliessen und die Datei NOCH EINMAL starten.
 pause
 exit /b 0
 

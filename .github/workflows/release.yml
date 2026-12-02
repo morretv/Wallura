@@ -1,6 +1,9 @@
 name: Release
 
-# Neues Release: git tag v1.2.0 && git push origin v1.2.0
+# Neues Release: git tag v3.0.0 && git push origin v3.0.0
+# WICHTIG: Ein Tag löst sofort den Build aus, und /releases/latest wird damit zur
+# Update-Quelle für alle 2.x-Installationen. Erst taggen, wenn der Update-Test
+# (docs/PORT-STATUS.md) auf Windows bestanden ist.
 on:
   push:
     tags: ["v*"]
@@ -13,6 +16,11 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -21,22 +29,22 @@ jobs:
         shell: bash
         run: |
           VER="${GITHUB_REF_NAME#v}"
-          sed -i "s/^APP_VERSION = .*/APP_VERSION = \"$VER\"/" wallura.py
           echo "APPVER=$VER" >> "$GITHUB_ENV"
-
-      - name: Wallura.exe bauen
-        shell: bash
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller
-          python make_icon.py
-          python -m PyInstaller --noconfirm --clean --onedir --windowed --name Wallura --icon wallura.ico --add-data "assets;assets" --collect-all customtkinter --hidden-import pystray._win32 --hidden-import winsdk --collect-submodules winsdk --hidden-import winrt.windows.media.control --hidden-import winrt.windows.storage.streams --hidden-import winrt.windows.foundation --hidden-import winrt.windows.foundation.collections wallura.py
 
       - name: Tools (mpv, yt-dlp) laden
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python fetch_tools.py
+
+      - name: Wallura.exe bauen (self-contained, Einzeldatei)
+        shell: bash
+        run: |
+          dotnet publish src/Wallura.App/Wallura.App.csproj \
+            -c Release -r win-x64 --self-contained true \
+            -p:Version="$APPVER" -p:DebugType=none \
+            -o dist/Wallura
+          ls -l dist/Wallura/Wallura.exe
 
       - name: Inno Setup installieren
         run: choco install innosetup -y --no-progress
