@@ -59,7 +59,8 @@ WEEK = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "S
 MONTH = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August",
          "September", "Oktober", "November", "Dezember")
 
-LINKS = (("Ordner", "\uE8B7", "shell:Downloads"),
+LINKS = (("YouTube", "\uE714", "https://www.youtube.com"),
+         ("Ordner", "\uE8B7", "shell:Downloads"),
          ("Einstellungen", "\uE713", "ms-settings:"),
          ("Sound", "\uE767", "ms-settings:sound"),
          ("Netzwerk", "\uE774", "ms-settings:network"),
@@ -113,6 +114,8 @@ class NotchWindow:
         self._battery = None
         self._battery_at = 0.0
         self._groups = []
+        self._hit_rows = []
+        self._paused = False
 
     # -- Lebenszyklus -------------------------------------------------------
     def show(self):
@@ -131,6 +134,9 @@ class NotchWindow:
             self.win = win
             self.canvas = tk.Canvas(win, bg=BAR_KEY, highlightthickness=0, bd=0)
             self.canvas.pack(fill="both", expand=True)
+            # Klicks für ganze Zeilen (Link-Reiter) laufen über den Canvas: so wird
+            # auch der Rand und der Abstand zwischen Symbol und Text erkannt.
+            self.canvas.bind("<Button-1>", self._on_click, add="+")
             glass.no_activate(win)
             glass.topmost(win)
             self._size(self.COLLAPSED_W, self.COLLAPSED_H)
@@ -196,6 +202,7 @@ class NotchWindow:
         try:
             self.canvas.delete("all")
             self._groups = []
+            self._hit_rows = []
             if self.expanded:
                 self._draw_panel()
             else:
@@ -223,13 +230,14 @@ class NotchWindow:
             th.rounded_points(x1, y1, x2, y2, r, steps=20), smooth=False,
             fill=fills.get(kind, th.CHIP), outline=outline, width=width, tags=tags)
 
-    def _group(self, ids, action, hover=None, accent_texts=()):
-        """Klickbare Gruppe mit Hover: ``hover`` ist eine Funktion (an/aus)."""
+    def _group(self, ids, action=None, hover=None, accent_texts=()):
+        """Gruppe mit Hover; ``action`` bindet den Linksklick, ``hover`` ist an/aus."""
         ids = [i for i in ids if i]
         if not ids:
             return
         for item in ids:
-            self.canvas.tag_bind(item, "<Button-1>", lambda e, a=action: a())
+            if action is not None:
+                self.canvas.tag_bind(item, "<Button-1>", lambda e, a=action: a())
             self.canvas.tag_bind(item, "<Enter>", lambda e, f=hover: f(True) if f else None)
             self.canvas.tag_bind(item, "<Leave>", lambda e, f=hover: f(False) if f else None)
             try:
@@ -517,11 +525,14 @@ class NotchWindow:
     def _draw_links(self, x1, y1, x2, y2):
         gap = 12
         col_w = (x2 - x1 - gap) // 2
-        row_h = 46
+        v_gap = 8
+        rows = max(1, (len(LINKS) + 1) // 2)
+        # Zeilenhöhe so verkleinern, dass alle Einträge im Panel Platz haben.
+        row_h = min(46, max(30, (y2 - y1 - 2 - v_gap * (rows - 1)) // rows))
         for index, (label, glyph, uri) in enumerate(LINKS):
             col, row = index % 2, index // 2
             cx = x1 + col * (col_w + gap)
-            cy = y1 + 2 + row * (row_h + 8)
+            cy = y1 + 2 + row * (row_h + v_gap)
             chip = self._chip(cx, cy, cx + col_w, cy + row_h, 14, "normal")
             icon = self.canvas.create_text(cx + 22, cy + row_h // 2, text=glyph,
                                            anchor="center", fill=ACCENT, font=(ICON, 12))
@@ -535,7 +546,10 @@ class NotchWindow:
                 action = self._extras
             hover = self._hover_chip(chip, [text], normal=th.CHIP, hot=th.CHIP_HOVER,
                                      normal_fg=TEXT, hot_fg=ACCENT)
-            self._group([chip, icon, text], action, hover)
+            # Ganze Zeile als Klickfläche – auch Ränder und der Platz zwischen
+            # Symbol und Text bestätigen den Eintrag.
+            self._hit_rows.append((cx, cy, cx + col_w, cy + row_h, action))
+            self._group([chip, icon, text], None, hover)
 
     # -- Info ----------------------------------------------------------------
     def _draw_info(self, x1, y1, x2, y2):
@@ -559,6 +573,37 @@ class NotchWindow:
             y += 34
 
     # -- Aktionen -------------------------------------------------------------
+    def _on_click(self, event):
+        """Linksklick auf eine ganze Zeile (Link-Reiter) auslösen."""
+        for x1, y1, x2, y2, action in reversed(self._hit_rows):
+            if x1 <= event.x <= x2 and y1 <= event.y <= y2:
+                try:
+                    action()
+                except Exception as exc:
+                    if self.on_error:
+                        self.on_error(f"Link: {exc}")
+                return None
+        return None
+
+    def pause(self, on=True):
+        """Während eines modalen Dialogs ausblenden (sonst liegt die Insel über den Knöpfen)."""
+        self._paused = bool(on)
+        if self.win is None:
+            return
+        try:
+            if on:
+                # Zuklappen, damit nach dem Dialog wieder nur die Pille dasteht.
+                self.expanded = False
+                self._place()
+                self.win.withdraw()
+            else:
+                if not self._hidden_by_fullscreen:
+                    self.win.deiconify()
+                    self.win.attributes("-topmost", True)
+                self.draw()
+        except Exception:
+            pass
+
     def _battery_state(self):
         now = time.time()
         if now - self._battery_at >= 5.0:
@@ -612,6 +657,8 @@ class NotchWindow:
     # -- Takt ----------------------------------------------------------------
     def tick(self):
         if self.win is None:
+            return
+        if self._paused:
             return
         try:
             if not self.win.winfo_exists():

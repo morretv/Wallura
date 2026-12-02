@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Der Grund hinter dem Glas: tiefer Verlauf mit drei weichen Lichtern. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
@@ -15,8 +16,8 @@
                 android:centerX="0.1"
                 android:centerY="0.02"
                 android:gradientRadius="520dp"
-                android:startColor="#335cc8ff"
-                android:endColor="#005cc8ff" />
+                android:startColor="#4D5CC8FF"
+                android:endColor="#005CC8FF" />
         </shape>
     </item>
     <item>
@@ -26,8 +27,19 @@
                 android:centerX="0.95"
                 android:centerY="0.98"
                 android:gradientRadius="480dp"
-                android:startColor="#2a9674ff"
-                android:endColor="#009674ff" />
+                android:startColor="#3D9674FF"
+                android:endColor="#009674FF" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:centerX="0.5"
+                android:centerY="0.45"
+                android:gradientRadius="420dp"
+                android:startColor="#263C6E96"
+                android:endColor="#003C6E96" />
         </shape>
     </item>
 </layer-list>

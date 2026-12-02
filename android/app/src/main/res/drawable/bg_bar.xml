@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Rückfall, falls Glass nicht zeichnen kann: dieselbe Glasfläche als Verlauf. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="#33415a" />
-            <corners android:radius="24dp" />
+            <solid android:color="#33FFFFFF" />
+            <corners android:radius="26dp" />
         </shape>
     </item>
     <item
@@ -14,9 +15,9 @@
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:endColor="#0e131c"
-                android:startColor="#2a3548" />
-            <corners android:radius="23dp" />
+                android:endColor="#C00C0F16"
+                android:startColor="#CC202837" />
+            <corners android:radius="25dp" />
         </shape>
     </item>
 </layer-list>
