@@ -480,6 +480,10 @@ public sealed class AppServices : IDisposable
 
         if (assignments.Count == 0)
         {
+            // Ohne Zuweisung bleibt der Bildschirm leer – das gehört ins Protokoll.
+            LogMessage("Wallpaper",
+                $"Nichts zu starten: {monitors.Count} Monitor(e), " +
+                $"{Config.Assign.Count} Zuweisung(en), {Config.Items.Count} Einträge.");
             return;
         }
 
