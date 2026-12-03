@@ -93,6 +93,15 @@ fn set_path(root: &mut Value, key: &str, value: Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Vorschaubild einer Karte als data-URI. Die WebView2 lädt keine Dateipfade,
+/// deshalb holt die Oberfläche das Bild über diesen Befehl.
+#[tauri::command]
+pub fn thumb(app: AppHandle, id: String) -> Option<String> {
+    let path = lock(&app).paths.thumb(&id);
+    let bytes = std::fs::read(path).ok()?;
+    Some(wallura_core::util::jpeg_data_uri(&bytes))
+}
+
 #[tauri::command]
 pub async fn add_files(app: AppHandle) -> Result<(), String> {
     let picked = app

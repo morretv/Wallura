@@ -108,6 +108,16 @@ pub fn new_id() -> String {
     hex(&raw)
 }
 
+/// JPEG-Bytes als data-URI. Die WebView2 lädt keine beliebigen Dateipfade,
+/// deshalb gehen Vorschaubilder als data-URI an die Oberfläche.
+pub fn jpeg_data_uri(bytes: &[u8]) -> String {
+    use base64::Engine;
+    format!(
+        "data:image/jpeg;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    )
+}
+
 pub fn now_unix() -> i64 {
     chrono::Utc::now().timestamp()
 }

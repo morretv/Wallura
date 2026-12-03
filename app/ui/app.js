@@ -383,6 +383,35 @@ function renderLibrary() {
   updateStatsRow();
 }
 
+const thumbCache = new Map();
+const thumbPending = new Set();
+
+function showThumb(thumb, uri) {
+  if (thumb.querySelector("img")) return;
+  thumb.querySelector(".placeholder")?.remove();
+  thumb.querySelector(".triangle")?.remove();
+  const image = el("img");
+  image.src = uri;
+  image.alt = "";
+  thumb.insertBefore(image, thumb.firstChild);
+}
+
+/// Vorschaubilder kommen aus dem Datenordner und werden einmal geholt.
+function loadThumb(id, thumb) {
+  if (thumbCache.has(id)) {
+    showThumb(thumb, thumbCache.get(id));
+    return;
+  }
+  if (thumbPending.has(id)) return;
+  thumbPending.add(id);
+  invoke("thumb", { id }).then((uri) => {
+    thumbPending.delete(id);
+    if (!uri) return;
+    thumbCache.set(id, uri);
+    showThumb(thumb, uri);
+  }).catch(() => thumbPending.delete(id));
+}
+
 function libraryCard(item, active) {
   const card = el("div", "card" + (active ? " active" : ""));
   const thumb = el("div", "thumb");
@@ -394,6 +423,7 @@ function libraryCard(item, active) {
   } else {
     thumb.appendChild(el("div", "placeholder"));
     thumb.appendChild(el("div", "triangle"));
+    loadThumb(item.id, thumb);
   }
   thumb.appendChild(el("div", "pill kind", kindLabel(item.kind)));
   const label = activeLabel(item.id);
@@ -891,7 +921,11 @@ function buildLibrarySettings(root) {
     () => invoke("remove_favorites").then(refresh).catch((e) => toast(errorText(e), true)),
     { width: 132, height: 30 }));
   controls.appendChild(button("Vorschauen", "ghost",
-    () => invoke("remake_thumbs").then(refresh).catch((e) => toast(errorText(e), true)),
+    () => {
+      thumbCache.clear();
+      thumbPending.clear();
+      invoke("remake_thumbs").then(refresh).catch((e) => toast(errorText(e), true));
+    },
     { width: 96, height: 30 }));
   node.appendChild(controls);
 

@@ -42,6 +42,33 @@ gehen beim Zurückwechseln zu 2.3.0 nicht verloren.
   `Wallura-Setup-<version>.exe`.
 - **Version:** 4.0.0 in `Cargo.toml`, `tauri.conf.json` und `APP_VERSION`.
 
+## Werte-Abgleich mit dem Repo (Tag v2.3.0)
+
+`app/ui/tokens.css` und `app/ui/app.css` wurden programmatisch gegen die Werte in
+`wallura.py` geprüft (nicht gegen Screenshots):
+
+- **14 Farben** (`ACCENT`, `ACCENT_HOVER`, `ACCENT_DIM`, `ON_ACCENT`, `BG`, `SURFACE`,
+  `SURFACE2`, `SURFACE3`, `BORDER`, `TEXT`, `MUTED`, `DANGER_TEXT`, `STATUS_OK`,
+  `STATUS_ERR`): alle gleich.
+- **Fenster:** `geometry("1280x860")`, `minsize(1120, 700)` – gleich.
+- **Maße:** `SIDEBAR_W = 252`, `CARD_RADIUS = 18`, `BTN_RADIUS = 11` – gleich.
+- **Schriftgrößen:** 9, 10, 11, 12, 13, 14, 18, 19, 20, 22, 28 px – jetzt alle als
+  Token vorhanden bzw. verwendet.
+
+Dabei korrigiert (waren vorher geschätzt):
+
+| Stelle | vorher | 2.3.0 |
+| --- | --- | --- |
+| Überschrift einer Einstellungs-Box | 15 px | `ui_font(18, "bold")` – 18 px |
+| Knopf im Konto-/Monitor-Kasten | 36 px | `height=30` |
+| Schriftgröße 10 px (Version, Quellzeile) | fehlte als Token | eigener Token `--font-size-tiny` |
+| Seitenüberschrift | 28 px fest | Token `--font-size-page` |
+
+Außerdem fehlten die **Vorschaubilder in der Bibliothek**: `app.js` liest `item.thumb`,
+`state_json()` lieferte das Feld aber nie. Neuer Befehl `thumb(id)` gibt das JPEG als
+data-URI zurück (WebView2 lädt keine Dateipfade), `app.js` holt es je Karte einmal und
+cacht es.
+
 ## Geprüft (in dieser Linux-Umgebung möglich)
 
 - `cargo test -p wallura-core`: 66 Tests grün (Einstellungen, Konten, Bibliothek,

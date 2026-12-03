@@ -53,6 +53,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::state,
             commands::set_setting,
+            commands::thumb,
             commands::add_files,
             commands::add_link,
             commands::remove_item,
