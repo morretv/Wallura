@@ -34,7 +34,10 @@ jobs:
           "Läufer: $env:IMAGE_OS, Session: $((Get-Process -Id $PID).SessionId)" | Add-Content $report
 
           Invoke-WebRequest 'https://github.com/morretv/Wallura/releases/download/v2.3.0/Wallura-Setup.exe' -OutFile "$env:TEMP\Wallura-2.3.0.exe"
-          $p = Start-Process "$env:TEMP\Wallura-2.3.0.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait
+          # Kein -Wait: PowerShell wartet dann auf den ganzen Prozessbaum, und der
+          # Installer startet Wallura --minimized, das absichtlich weiterläuft.
+          $p = Start-Process "$env:TEMP\Wallura-2.3.0.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru
+          if (-not $p.WaitForExit(420000)) { throw '2.3.0-Installation hängt (7 Minuten)' }
           "== 2.3.0 installiert, ExitCode $($p.ExitCode) ==" | Add-Content $report
 
           $app = "$env:LOCALAPPDATA\Programs\Wallura"
@@ -78,7 +81,10 @@ jobs:
           $app = "$env:LOCALAPPDATA\Programs\Wallura"
 
           Invoke-WebRequest 'https://github.com/morretv/Wallura/releases/download/v3.0.0-test1/Wallura-Setup.exe' -OutFile "$env:TEMP\Wallura-3.0.0-test1.exe"
-          $p = Start-Process "$env:TEMP\Wallura-3.0.0-test1.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait
+          Get-Process Wallura, LiveWall -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+          $p = Start-Process "$env:TEMP\Wallura-3.0.0-test1.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru
+          if (-not $p.WaitForExit(900000)) { throw '3.0.0-test1-Installation hängt (15 Minuten)' }
           "`n== 3.0.0-test1 installiert, ExitCode $($p.ExitCode) ==" | Add-Content $report
 
           $exe = Get-Item "$app\Wallura.exe" -ErrorAction SilentlyContinue
