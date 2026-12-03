@@ -40,10 +40,7 @@ jobs:
           "mpv vorhanden: $(Test-Path 'ui-test/build/tools/mpv.exe')" | Add-Content ui-test/report.txt
 
           $video = Join-Path $env:TEMP 'wallura-test.mp4'
-          & ffmpeg -y -f lavfi -i "testsrc=size=1280x720:rate=30:duration=20" -pix_fmt yuv420p $video 2>$null
-          if (-not (Test-Path $video)) {
-            Invoke-WebRequest 'https://media.w3.org/2010/05/sintel/trailer.mp4' -OutFile $video
-          }
+          Invoke-WebRequest 'https://media.w3.org/2010/05/sintel/trailer.mp4' -OutFile $video
           "Testvideo: $((Get-Item $video).Length) Bytes" | Add-Content ui-test/report.txt
 
       - name: Oberfläche starten und fotografieren
@@ -211,5 +208,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: wallura-ui-preview
-          path: ui-test/
+          path: |
+            ui-test/*.png
+            ui-test/report.txt
           if-no-files-found: warn
