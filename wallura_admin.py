@@ -54,6 +54,21 @@ def is_admin_name(name):
     return name_key(name) == name_key(ADMIN_NAME)
 
 
+def has_admin_access(admin):
+    """Dürfen auf diesem PC Adminfunktionen angezeigt werden?
+
+    Ja – und nur dann – wenn ein Admin-Token vorliegt. Dieses Token stellt
+    ausschließlich ``POST /api/admin/login`` mit dem Passwort von ``MorreTv``
+    aus, und der Server prüft es bei jeder Anfrage erneut.
+
+    Der Name des *lokal* angemeldeten Kontos wird bewusst nicht geprüft: Ein
+    lokales Konto kann nie „MorreTv“ heißen (``create_account`` lehnt reservierte
+    Namen ab), deshalb wäre die Konten-Übersicht sonst auf keinem neuen PC
+    erreichbar (siehe docs/ADMIN-FEHLER.md).
+    """
+    return bool(admin is not None and getattr(admin, "has_token", False))
+
+
 # ----------------------------------------------------------------------------- DPAPI
 def _dpapi():
     try:

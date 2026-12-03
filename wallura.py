@@ -2337,13 +2337,15 @@ class LoginDialog(ctk.CTkToplevel):
             if pw != self.e_pw2.get():
                 self.err.configure(text="Die Passwörter sind nicht gleich.")
                 return
-            role = "admin" if name.lower() == ADMIN_NAME.lower() else "user"
-            ok, err = create_account(self.acc, name, pw, role)
+            # Lokale Konten sind immer normale Nutzer; Administrator wird man nur
+            # über die Server-Anmeldung als MorreTv (create_account lehnt
+            # reservierte Namen wie „MorreTv“ ab).
+            ok, err = create_account(self.acc, name, pw, "user")
             if not ok:
                 self.err.configure(text=err)
                 return
             user = find_account(self.acc, name)
-            self._finish({"name": user.get("name", name), "role": user.get("role", role),
+            self._finish({"name": user.get("name", name), "role": user.get("role", "user"),
                           "premium": bool(user.get("premium")), "remember": True})
         else:
             user = authenticate(self.acc, name, pw)
@@ -3051,10 +3053,13 @@ class App(ctk.CTk):
     # -- Aufbau
     @property
     def is_admin(self):
-        """Administrator ist nur MorreTv – und nur mit gültiger Server-Anmeldung."""
-        admin = getattr(self, "_admin", None)
-        return (admin_mod.is_admin_name(self.user.get("name", ""))
-                and bool(admin is not None and admin.has_token))
+        """Administrator ist nur MorreTv – bestätigt allein durch den Server.
+
+        Maßgeblich ist das Admin-Token aus ``POST /api/admin/login``; der Name des
+        lokal angemeldeten Kontos zählt nicht, weil ein lokales Konto nie
+        „MorreTv“ heißen darf (siehe docs/ADMIN-FEHLER.md).
+        """
+        return admin_mod.has_admin_access(getattr(self, "_admin", None))
 
     @property
     def is_premium(self):
