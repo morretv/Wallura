@@ -349,7 +349,6 @@ jobs:
             foreach ($t in $texts) {
               if ($t.Current.Name) { "  " + $t.Current.Name | Add-Content $report }
             }
-          }
 
             # "Anwenden" drücken: dann läuft der mpv-Start direkt aus der Oberfläche.
             $btnCond = New-Object System.Windows.Automation.PropertyCondition(
