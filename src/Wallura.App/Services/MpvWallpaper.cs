@@ -54,6 +54,7 @@ public sealed class MpvWallpaper : IDisposable
         LastError = null;
 
         var mpv = FindMpv(extraPath);
+        Note($"Start: {assignments.Count} Zuweisung(en), mpv={(mpv ?? "nicht gefunden")}");
         if (mpv is null)
         {
             Fail($"mpv.exe nicht gefunden (gesucht in {_toolsDirectory} und " +
@@ -76,10 +77,13 @@ public sealed class MpvWallpaper : IDisposable
                 {
                     _instances.Add(instance);
                 }
+
+                Note($"Monitor {monitor + 1}: mpv läuft (PID {instance.Process.Id}), Fenster eingebettet.");
             }
             catch (Exception ex)
             {
                 errors.Add($"Monitor {monitor + 1}: {ex.Message}");
+                Note($"Monitor {monitor + 1}: {ex.Message}");
             }
         }
 
@@ -375,6 +379,12 @@ public sealed class MpvWallpaper : IDisposable
     private void Fail(string message)
     {
         LastError = message;
+        Note("FEHLER " + message);
+    }
+
+    /// <summary>Startprotokoll neben den mpv-Logs – auch ein erfolgreicher Start wird vermerkt.</summary>
+    private void Note(string message)
+    {
         try
         {
             Directory.CreateDirectory(_logDirectory);
