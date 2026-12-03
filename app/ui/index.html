@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wallura</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div class="app">
+    <!-- ================= Seitenleiste -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="logo">W</div>
+        <div>
+          <div class="brand-name">Wallura</div>
+          <div class="brand-sub">LIVE-WALLPAPER-ENGINE</div>
+        </div>
+      </div>
+
+      <div class="menu-label">MENÜ</div>
+      <button class="nav-btn active" data-page="library"><span class="rail"></span>Bibliothek</button>
+      <button class="nav-btn" data-page="desk"><span class="rail"></span>Eigener Desktop</button>
+      <button class="nav-btn" data-page="settings"><span class="rail"></span>Einstellungen</button>
+
+      <div class="usercard">
+        <div class="userrow">
+          <div class="avatar" id="user-avatar">G</div>
+          <div class="userinfo">
+            <div class="userstate" id="user-state">GASTMODUS</div>
+            <div class="username" id="user-name">Gast</div>
+            <div class="userrole" id="user-role">Ohne Konto</div>
+          </div>
+        </div>
+        <button class="btn secondary" id="user-btn">Anmelden</button>
+      </div>
+
+      <div class="sidebar-foot">
+        <div class="copyright">© 2026 MorreTv. Open Source (MIT)</div>
+        <div class="version" id="app-version">Version 4.0.0</div>
+      </div>
+
+      <div class="monitor-card">
+        <div class="monitor-label">MONITORE</div>
+        <div class="monitor-preview" id="monitor-preview"></div>
+        <div class="monitor-hint" id="monitor-hint">Alle Monitore</div>
+        <div class="monitor-text">Monitor anklicken, dann ein Wallpaper wählen.</div>
+        <button class="btn secondary" id="monitor-all">Alle Monitore gleich</button>
+      </div>
+    </aside>
+
+    <!-- ================= Hauptbereich -->
+    <main class="main">
+      <div class="banners">
+        <div class="banner hidden" id="tools-banner">
+          <span class="grow" id="tools-banner-text"></span>
+          <button class="btn secondary small" id="tools-banner-btn">Tools installieren</button>
+        </div>
+        <div class="banner update hidden" id="update-banner">
+          <span class="grow" id="update-banner-text"></span>
+          <button class="btn primary" id="update-banner-btn">Jetzt installieren</button>
+        </div>
+      </div>
+
+      <div class="pages">
+        <!-- ---------- Bibliothek -->
+        <section class="page active" id="page-library">
+          <div class="page-head">
+            <div class="titles">
+              <h1>Bibliothek</h1>
+              <div class="subline" id="library-count"></div>
+            </div>
+            <div class="head-actions">
+              <input type="text" id="search" placeholder="Suchen …" style="width:200px;height:34px" autocomplete="off">
+              <button class="btn primary" id="add-file" style="width:100px;height:34px">＋  Datei</button>
+              <button class="btn secondary" id="add-link" style="width:90px;height:34px">＋  Link</button>
+            </div>
+          </div>
+
+          <div class="filters">
+            <div class="segment" id="kind-filter">
+              <button data-kind="Alle" class="active">Alle</button>
+              <button data-kind="★ Favoriten">★ Favoriten</button>
+              <button data-kind="Lokal">Lokal</button>
+              <button data-kind="YouTube">YouTube</button>
+              <button data-kind="Web">Web</button>
+            </div>
+            <select id="sort" style="width:160px;height:30px">
+              <option value="new">Zuletzt hinzugefügt</option>
+              <option value="az">Titel A–Z</option>
+              <option value="plays">Meistgesehen</option>
+              <option value="fav">Favoriten zuerst</option>
+            </select>
+            <span class="spacer"></span>
+            <button class="btn secondary small" id="random-favorite" style="width:104px">★  Zufall</button>
+            <button class="btn secondary small" id="random-all" style="width:130px">🎲  Zufällig</button>
+          </div>
+
+          <div class="grid" id="library-grid"></div>
+          <div id="library-empty"></div>
+        </section>
+
+        <!-- ---------- Eigener Desktop -->
+        <section class="page" id="page-desk">
+          <div class="page-head">
+            <div class="titles">
+              <h1>Eigener Desktop<span class="badge-title">PREMIUM</span></h1>
+              <div class="subline">Hintergrund, Uhr, Datum und eigener Text – dein Desktop, deine Regeln.</div>
+            </div>
+          </div>
+          <div id="desk-body"></div>
+        </section>
+
+        <!-- ---------- Einstellungen -->
+        <section class="page" id="page-settings">
+          <div class="settings-head">
+            <h1>Einstellungen</h1>
+            <div class="subline">Alles, was Wallura auf diesem PC tut – ohne Umwege.</div>
+          </div>
+          <div id="settings-sections"></div>
+        </section>
+      </div>
+
+      <!-- ---------- Player-Leiste -->
+      <div class="player">
+        <div class="now">
+          <div class="label">JETZT LÄUFT</div>
+          <div class="title" id="now-title">Nichts aktiv</div>
+          <div class="status" id="status">Bereit.</div>
+          <div class="progress hidden" id="progress"><i></i></div>
+        </div>
+        <div class="controls">
+          <button class="btn secondary" id="pause" style="width:80px;height:32px">Pause</button>
+          <button class="btn secondary" id="next" style="width:88px;height:32px">Nächstes</button>
+          <button class="btn danger" id="stop" style="width:140px;height:32px">■  Alle stoppen</button>
+        </div>
+        <div class="volume">
+          <label for="volume">Lautstärke</label>
+          <input type="range" id="volume" min="0" max="100" step="1" value="0">
+          <span id="volume-label">0 %</span>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div id="dialog-root"></div>
+  <div id="toast-root"></div>
+  <script src="app.js"></script>
+</body>
+</html>

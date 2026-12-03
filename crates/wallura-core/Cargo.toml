@@ -1,0 +1,31 @@
+[package]
+name = "wallura-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Wallura – Einstellungen, Bibliothek, Konten, Updates (2.3.0-Verhalten)"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+regex = { workspace = true }
+sha2 = { workspace = true }
+hmac = { workspace = true }
+pbkdf2 = { workspace = true }
+subtle = { workspace = true }
+rand = { workspace = true }
+base64 = { workspace = true }
+unicode-normalization = { workspace = true }
+chrono = { workspace = true }
+url = { workspace = true }
+
+# Windows nutzt den System-Zertifikatsspeicher (Schannel), damit der Build ohne
+# C-Compiler/NASM auskommt; Linux-Tests laufen weiter über rustls.
+[target.'cfg(windows)'.dependencies]
+ureq = { version = "2", default-features = false, features = ["json", "native-tls", "gzip"] }
+
+[target.'cfg(not(windows))'.dependencies]
+ureq = { workspace = true }

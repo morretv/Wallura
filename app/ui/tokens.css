@@ -1,0 +1,80 @@
+/* Wallura – Design-Werte, exakt aus Wallura 2.3.0 übernommen.
+ *
+ * Quellen (Tag v2.3.0):
+ *   wallura.py:119-137   Farben, Schrift, Breiten und Radien der Oberfläche
+ *   wallura.py:328-330   Stil der Auswahlmenüs (OptionMenu)
+ *   wallura.py:2862-2863 Fenstergröße und Mindestgröße
+ *   wallura_theme.py:31-50  Farben des gerenderten Glas-Materials
+ *
+ * Jeder Wert steht so im Python-Code. Hier wird nichts geschätzt und nichts
+ * „modernisiert“: Änderungen an diesen Werten sind Abweichungen von 2.3.0 und
+ * gehören nach docs/compare/ABWEICHUNGEN.md.
+ */
+
+:root {
+  /* -- Akzent ------------------------------------------------------------ */
+  --accent: #5cc8ff;          /* ACCENT        – Hauptfarbe, Knöpfe, aktive Reiter */
+  --accent-hover: #8adcff;    /* ACCENT_HOVER  – Hover über Akzentflächen */
+  --accent-dim: #2d7d9d;      /* ACCENT_DIM    – gedämpfter Akzent, Trennlinien */
+  --on-accent: #041e2a;       /* ON_ACCENT     – Text auf Akzentflächen */
+
+  /* -- Flächen ----------------------------------------------------------- */
+  --bg: #08090d;              /* BG            – Fensterhintergrund */
+  --surface: #111319;         /* SURFACE       – Karten, Abschnitte, Dialoge */
+  --surface-2: #191c24;       /* SURFACE2      – Zeilen, Eingaben, Menüfläche */
+  --surface-3: #20242e;       /* SURFACE3      – Menüknopf, Hover in Menüs */
+  --border: #262b36;          /* BORDER        – 1-px-Rahmen, Trennlinien */
+
+  /* -- Text -------------------------------------------------------------- */
+  --text: #f3f5f9;            /* TEXT          – Haupttext */
+  --muted: #8d96a8;           /* MUTED         – Nebentext, Beschreibungen */
+  --danger-text: #ff8f94;     /* DANGER_TEXT   – Löschen, Fehlerhinweise */
+  --status-ok: #c9d1dd;       /* STATUS_OK     – Statuszeile, normal */
+  --status-err: #ff8489;      /* STATUS_ERR    – Statuszeile, Fehler */
+
+  /* -- Schrift ----------------------------------------------------------- */
+  --font-family: "Segoe UI", "Segoe UI Variable Text", sans-serif;
+  /* ui_font(size, weight) in wallura.py:324-325 – Größen und Gewichte wie dort:
+     9, 11, 12, 13, 19, 20 px; Gewicht "normal" oder "bold". Keine anderen Werte. */
+  --font-size-caption: 9px;   /* Abzeichen wie „PREMIUM“ */
+  --font-size-small: 11px;    /* Beschreibungen, Meta-Zeilen, Fehlertexte */
+  --font-size-body: 12px;     /* Knöpfe in Karten, Dialogzeilen */
+  --font-size-base: 13px;     /* Standardtext, Knöpfe, Eingaben */
+  --font-size-title: 19px;    /* Dialogtitel */
+  --font-size-display: 20px;  /* „Wallura“ im Anmeldedialog */
+
+  /* -- Maße und Radien --------------------------------------------------- */
+  --sidebar-width: 252px;     /* SIDEBAR_W */
+  --card-radius: 18px;        /* CARD_RADIUS – Karten und Abschnitte */
+  --btn-radius: 11px;         /* BTN_RADIUS  – Knöpfe und Eingaben */
+  --menu-radius: 10px;        /* corner_radius der Auswahlmenüs */
+  --menu-height: 34px;        /* height der Auswahlmenüs */
+  --window-width: 1280px;     /* geometry("1280x860") */
+  --window-height: 860px;
+  --window-min-width: 1120px; /* minsize(1120, 700) */
+  --window-min-height: 700px;
+
+  /* -- Menü-Stil (MENU_STYLE) -------------------------------------------- */
+  --menu-bg: var(--surface-2);
+  --menu-button: var(--surface-3);
+  --menu-hover: var(--border);
+  --menu-text: var(--text);
+
+  /* -- Glas-Material (wallura_theme.py) ---------------------------------
+     Für Notch, Leiste und Widgets. Diese Flächen werden in 2.3.0 als Bild
+     gerendert (Verlauf + zwei Lichtblobs + Korn + Kante), nicht als Acrylic;
+     siehe docs/inventory/06-desktop-extras.md, Abschnitt 6. */
+  --glass-accent-soft: #3478a0;      /* ACCENT_SOFT im Glas */
+  --glass-violet: #9674ff;           /* VIOLET */
+  --glass-muted: #98a3b5;            /* MUTED im Glas */
+  --glass-dim: #6e7888;              /* DIM */
+  --glass-ok: #7ef0c0;               /* OK */
+  --glass-warn: #f5bf3f;             /* WARN */
+  --glass-bad: #ff6f7e;              /* BAD */
+  --chip: #1a2130;                   /* CHIP */
+  --chip-hover: #232c3e;             /* CHIP_HOVER */
+  --chip-active: #12344a;            /* CHIP_ACTIVE */
+  --chip-border: #2c374a;            /* CHIP_BORDER */
+  --chip-border-active: #3e7fa8;     /* CHIP_BORDER_ACTIVE */
+  --panel-key: #0a0c11;              /* PANEL_KEY, Schlüsselfarbe des Farbkey-Fensters */
+}

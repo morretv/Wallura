@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = ["crates/wallura-core", "crates/wallura-win"]
+exclude = ["app/src-tauri"]
+
+[workspace.package]
+version = "4.0.0"
+edition = "2021"
+rust-version = "1.77"
+license = "MIT"
+authors = ["MorreTv"]
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+regex = "1"
+sha2 = "0.10"
+hmac = "0.12"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+subtle = "2"
+rand = "0.8"
+base64 = "0.22"
+unicode-normalization = "0.1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+ureq = { version = "2", features = ["json", "tls"] }
+url = "2"

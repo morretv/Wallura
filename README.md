@@ -11,7 +11,24 @@
 
 Optional: `ffmpeg` (`winget install Gyan.FFmpeg`) für Downloads in voller Qualität.
 
-## Installer bauen
+## Rust-Fassung (4.0.0, Branch `rust`)
+
+Wallura ist von Python auf Rust umgestellt: Tauri 2 + WebView2 für die Oberfläche,
+die `windows`-Crate für Monitore, Desktop-Einbettung, DPAPI und Autostart, mpv weiterhin
+als eigener Prozess pro Monitor (Named Pipe). Die Python-Fassung bleibt unverändert im
+Tag `v2.3.0` und lässt sich mit `build_installer.bat` weiter bauen.
+
+Bauen auf Windows 10/11 (Rust 1.77+ mit MSVC-Toolchain, Inno Setup 6):
+`build_rust.bat` ausführen → `installer\Wallura-Setup.exe`.
+Nur das Programm: `cargo build --release --manifest-path app\src-tauri\Cargo.toml`
+(Ergebnis: `app\src-tauri\target\release\Wallura.exe`).
+
+Tests der gemeinsamen Logik (laufen auch ohne Windows): `cargo test -p wallura-core`.
+WebView2 ist ab Windows 10/11 vorinstalliert. Was sich gegenüber 2.3.0 bewusst
+unterscheidet und was noch nicht unter Windows geprüft ist, steht in
+`docs/compare/ABWEICHUNGEN.md`.
+
+## Installer bauen (Python-Fassung)
 
 `build_installer.bat` ausführen → `installer\Wallura-Setup.exe`. Dabei lädt `fetch_tools.py` automatisch
 `mpv.exe` und `yt-dlp.exe` nach `tools\`, und der Installer legt sie mit ins Programmverzeichnis

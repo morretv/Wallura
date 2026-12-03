@@ -1,0 +1,66 @@
+name: Release (Rust)
+
+# Nur von Hand starten, damit die Python-Fassung (release.yml, Tag v*) unberührt bleibt.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version ohne v, z. B. 4.0.0"
+        required: true
+        default: "4.0.0"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target\napp/src-tauri -> target"
+
+      - name: Version prüfen
+        shell: pwsh
+        run: |
+          $ver = "${{ inputs.version }}"
+          $cargo = (Select-String -Path app/src-tauri/Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          $conf = (Get-Content app/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $core = (Select-String -Path crates/wallura-core/src/lib.rs -Pattern 'APP_VERSION: &str = "(.+)"').Matches[0].Groups[1].Value
+          if ($cargo -ne $ver -or $conf -ne $ver -or $core -ne $ver) {
+            throw "Versionen passen nicht: Eingabe=$ver Cargo=$cargo tauri.conf=$conf core=$core"
+          }
+
+      - name: Tests
+        run: cargo test -p wallura-core
+
+      - name: Release bauen
+        run: cargo build --release --manifest-path app/src-tauri/Cargo.toml
+
+      - name: dist\rust zusammenstellen
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist\rust | Out-Null
+          Copy-Item app\src-tauri\target\release\Wallura.exe dist\rust\Wallura.exe
+          if (Test-Path tools) {
+            New-Item -ItemType Directory -Force dist\rust\tools | Out-Null
+            Copy-Item tools\* dist\rust\tools\
+          }
+
+      - name: Inno Setup installieren
+        run: choco install innosetup -y --no-progress
+
+      - name: Installer bauen
+        shell: pwsh
+        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVer=${{ inputs.version }}" Wallura-Rust.iss'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Wallura-Setup
+          path: installer/Wallura-Setup.exe
