@@ -95,7 +95,7 @@ internal static class Native
     [DllImport("user32.dll")]
     public static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref WINDOWCOMPOSITIONATTRIBDATA data);
 
-    [DllImport("user32.dll", SetLastError = true)]
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     public static extern IntPtr FindWindow(string? className, string? windowName);
 
     [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
@@ -134,7 +134,9 @@ internal static class Native
     [DllImport("user32.dll")]
     public static extern IntPtr MonitorFromWindow(IntPtr hwnd, int flags);
 
-    [DllImport("user32.dll")]
+    // CharSet.Unicode ist Pflicht: GetMonitorInfoA erwartet eine 72-Byte-Struktur,
+    // MONITORINFOEX (Unicode) ist 104 Byte – mit A schlägt jeder Aufruf fehl.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFOEX info);
 
     public delegate bool MonitorEnumProc(IntPtr monitor, IntPtr hdc, IntPtr rect, IntPtr data);
