@@ -1,0 +1,215 @@
+name: UI-Vorschau (Testfläche)
+
+# Baut den aktuellen Zweig auf einem echten Windows-Läufer, startet die App und
+# fotografiert sie. Nur für den Test – wird NICHT von main/dotnet ausgelöst,
+# sondern ausschließlich von einem Push auf den Zweig ci/ui-preview.
+on:
+  push:
+    branches: [ci/ui-preview]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: windows-latest
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Bauen und Werkzeuge holen
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          New-Item -ItemType Directory -Force -Path ui-test | Out-Null
+          "Wallura UI-Vorschau" | Set-Content ui-test/report.txt
+          "Läufer: $env:IMAGE_OS, Session: $((Get-Process -Id $PID).SessionId)" | Add-Content ui-test/report.txt
+
+          dotnet publish src/Wallura.App/Wallura.App.csproj -c Release -r win-x64 --self-contained false -o ui-test/build
+          if (-not (Test-Path 'ui-test/build/Wallura.exe')) { throw 'Wallura.exe wurde nicht gebaut' }
+
+          python fetch_tools.py
+          Copy-Item tools ui-test/build/tools -Recurse -Force
+          "mpv vorhanden: $(Test-Path 'ui-test/build/tools/mpv.exe')" | Add-Content ui-test/report.txt
+
+          $video = Join-Path $env:TEMP 'wallura-test.mp4'
+          & ffmpeg -y -f lavfi -i "testsrc=size=1280x720:rate=30:duration=20" -pix_fmt yuv420p $video 2>$null
+          if (-not (Test-Path $video)) {
+            Invoke-WebRequest 'https://media.w3.org/2010/05/sintel/trailer.mp4' -OutFile $video
+          }
+          "Testvideo: $((Get-Item $video).Length) Bytes" | Add-Content ui-test/report.txt
+
+      - name: Oberfläche starten und fotografieren
+        shell: pwsh
+        run: |
+          $report = 'ui-test/report.txt'
+          $app = Join-Path $PWD 'ui-test/build'
+          $cfgDir = "$env:APPDATA\Wallura"
+          $video = Join-Path $env:TEMP 'wallura-test.mp4'
+          $ErrorActionPreference = 'Stop'
+          trap { "FEHLER: $($_.Exception.Message)" | Add-Content $report; break }
+
+          New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
+          Get-Process Wallura -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
+
+          $cfg = [ordered]@{
+            items = @(
+              @{ id = 'test-1'; src = $video; kind = 'local'; title = 'Testvideo' },
+              @{ id = 'test-2'; src = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'; kind = 'youtube'; title = 'Zweites Wallpaper' }
+            )
+            assign = @{ '0' = 'test-1' }
+            volume = 42
+            fit = 'cover'
+            auto_update = $false
+            schema = 3
+            appearance = 'Glas'
+            bar = @{ on = $false }
+            notch = @{ on = $false }
+            widgets = @{ music = $false }
+            desk = @{ clock = $false }
+          }
+          $cfg | ConvertTo-Json -Depth 6 | Set-Content "$cfgDir\config.json" -Encoding UTF8
+
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class WalluraShot {
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+          }
+          "@
+
+          function ShotWindow($handle, $name) {
+            $r = New-Object WalluraShot+RECT
+            [WalluraShot]::GetWindowRect($handle, [ref]$r) | Out-Null
+            $w = [Math]::Max(1, $r.Right - $r.Left); $h = [Math]::Max(1, $r.Bottom - $r.Top)
+            $win = New-Object System.Drawing.Bitmap $w, $h
+            $wg = [System.Drawing.Graphics]::FromImage($win)
+            $hdc = $wg.GetHdc()
+            [WalluraShot]::PrintWindow($handle, $hdc, 2) | Out-Null
+            $wg.ReleaseHdc($hdc); $wg.Dispose()
+            $win.Save((Join-Path $PWD "ui-test/$name"), [System.Drawing.Imaging.ImageFormat]::Png)
+            $win.Dispose()
+            return "$w x $h bei $($r.Left),$($r.Top)"
+          }
+
+          function ShotDesktop($name) {
+            $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $bmp = New-Object System.Drawing.Bitmap $vs.Width, $vs.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($vs.Left, $vs.Top, 0, 0, $bmp.Size)
+            $bmp.Save((Join-Path $PWD "ui-test/$name"), [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+          }
+
+          $proc = Start-Process (Join-Path $app 'Wallura.exe') -PassThru
+          Start-Sleep -Seconds 20
+          $proc.Refresh()
+          "App beendet: $($proc.HasExited), Handle: $($proc.MainWindowHandle)" | Add-Content $report
+          if ($proc.MainWindowHandle -eq 0) { throw 'Kein Hauptfenster' }
+
+          [WalluraShot]::ShowWindow($proc.MainWindowHandle, 9) | Out-Null
+          [WalluraShot]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null
+          Start-Sleep -Seconds 2
+
+          $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          "Bildschirm: $($vs.Width)x$($vs.Height)" | Add-Content $report
+          "Fenster: $(ShotWindow $proc.MainWindowHandle '01-wallpaperliste.png')" | Add-Content $report
+
+          Add-Type -AssemblyName UIAutomationClient
+          Add-Type -AssemblyName UIAutomationTypes
+          $root = [System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+
+          # Monitor-Dropdown aufklappen (Kontrast der Liste prüfen)
+          $comboCond = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+            [System.Windows.Automation.ControlType]::ComboBox)
+          $combo = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $comboCond)
+          "Dropdown gefunden: $($null -ne $combo)" | Add-Content $report
+          if ($combo) {
+            $expand = $combo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+            $expand.Expand()
+            Start-Sleep -Seconds 2
+            ShotDesktop '02-dropdown.png'
+            $expand.Collapse()
+            Start-Sleep -Seconds 1
+          }
+
+          # Zu den Einstellungen wechseln (dort stehen viele Dropdowns)
+          $radioCond = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+            [System.Windows.Automation.ControlType]::RadioButton)
+          $radios = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $radioCond)
+          $names = @($radios | ForEach-Object { $_.Current.Name })
+          "Navigation: $($names -join ' | ')" | Add-Content $report
+          if ($radios.Count -gt 1) {
+            $sel = $radios.Item(1).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+            $sel.Select()
+            Start-Sleep -Seconds 3
+            "Fenster Einstellungen: $(ShotWindow $proc.MainWindowHandle '03-einstellungen.png')" | Add-Content $report
+          }
+
+          foreach ($f in @("$cfgDir\error.log", "$cfgDir\tools\mpv_start.log")) {
+            if (Test-Path $f) {
+              "-- $f --" | Add-Content $report
+              Get-Content $f -Tail 25 | Add-Content $report
+            }
+          }
+
+          Get-Process Wallura -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
+
+      - name: Wallpaper mit mpv prüfen
+        shell: pwsh
+        run: |
+          $report = 'ui-test/report.txt'
+          $app = Join-Path $PWD 'ui-test/build'
+          $cfgDir = "$env:APPDATA\Wallura"
+          "`n== Wallpaper ==" | Add-Content $report
+
+          Get-Process Wallura -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          $proc = Start-Process (Join-Path $app 'Wallura.exe') -ArgumentList '--minimized' -PassThru
+          Start-Sleep -Seconds 40
+
+          $mpv = @(Get-CimInstance Win32_Process -Filter "Name = 'mpv.exe'" -ErrorAction SilentlyContinue)
+          "mpv-Prozesse: $($mpv.Count)" | Add-Content $report
+          foreach ($m in $mpv) { "  PID $($m.ProcessId): $($m.CommandLine)" | Add-Content $report }
+
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $bmp = New-Object System.Drawing.Bitmap $vs.Width, $vs.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($vs.Left, $vs.Top, 0, 0, $bmp.Size)
+          $bmp.Save((Join-Path $PWD 'ui-test/04-wallpaper.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+          $g.Dispose(); $bmp.Dispose()
+
+          foreach ($f in @("$cfgDir\error.log", "$cfgDir\mpv_start.log", "$cfgDir\mpv_0.log")) {
+            if (Test-Path $f) {
+              "-- $f (letzte Zeilen) --" | Add-Content $report
+              Get-Content $f -Tail 20 | Add-Content $report
+            }
+          }
+
+          Get-Process Wallura -ErrorAction SilentlyContinue | Stop-Process -Force
+
+      - name: Ergebnisse hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wallura-ui-preview
+          path: ui-test/
+          if-no-files-found: warn
