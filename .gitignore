@@ -200,3 +200,6 @@ obj/
 *.suo
 TestResults/
 publish/
+
+# WPF: das Manifest gehoert ins Repo, die Python-Regel oben schliesst *.manifest aus
+!src/Wallura.App/app.manifest
