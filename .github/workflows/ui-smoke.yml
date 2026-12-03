@@ -286,6 +286,60 @@ jobs:
           "Bild 1 und 2 unterschiedlich (Video läuft): $($a -ne $b)" | Add-Content $report
 
       # ---------------------------------------------------------------- 5
+      - name: mpv-Diagnose
+        shell: pwsh
+        run: |
+          $report = 'ui-test/report.txt'
+          $app = "$env:LOCALAPPDATA\Programs\Wallura"
+          $video = Join-Path $env:TEMP 'wallura-test.mp4'
+          $mpv = "$app\tools\mpv.exe"
+          "`n== mpv-Diagnose ==" | Add-Content $report
+          "mpv vorhanden: $(Test-Path $mpv), $(if (Test-Path $mpv) { (Get-Item $mpv).Length })" | Add-Content $report
+
+          $out = & $mpv --no-config --frames=1 --vo=null --ao=null $video 2>&1
+          "Direktaufruf ohne Bildausgabe: ExitCode $LASTEXITCODE" | Add-Content $report
+          (($out | Select-Object -First 12) -join "`n") | Add-Content $report
+
+          $p = Start-Process $mpv -ArgumentList '--no-config','--loop-file=inf','--no-osc','--volume=0',$video -PassThru
+          Start-Sleep -Seconds 8
+          $p.Refresh()
+          "Mit Fenster: beendet=$($p.HasExited) $(if ($p.HasExited) { 'ExitCode ' + $p.ExitCode }) Titel='$($p.MainWindowTitle)'" | Add-Content $report
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+
+          # App sichtbar starten: die Statuszeile nennt den mpv-Fehler im Klartext.
+          Get-Process Wallura -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          $ap = Start-Process "$app\Wallura.exe" -PassThru
+          Start-Sleep -Seconds 25
+          $ap.Refresh()
+          "App: beendet=$($ap.HasExited), Titel='$($ap.MainWindowTitle)'" | Add-Content $report
+          $nowMpv = @(Get-CimInstance Win32_Process -Filter "Name = 'mpv.exe'" -ErrorAction SilentlyContinue)
+          "mpv-Prozesse jetzt: $($nowMpv.Count)" | Add-Content $report
+
+          Add-Type -AssemblyName System.Drawing
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class WalluraDiag {
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+          }
+          "@
+          if ($ap.MainWindowHandle -ne 0) {
+            $r = New-Object WalluraDiag+RECT
+            [WalluraDiag]::GetWindowRect($ap.MainWindowHandle, [ref]$r) | Out-Null
+            $w = [Math]::Max(1, $r.Right - $r.Left); $h = [Math]::Max(1, $r.Bottom - $r.Top)
+            $bmp = New-Object System.Drawing.Bitmap $w, $h
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $hdc = $g.GetHdc()
+            [WalluraDiag]::PrintWindow($ap.MainWindowHandle, $hdc, 2) | Out-Null
+            $g.ReleaseHdc($hdc); $g.Dispose()
+            $bmp.Save((Join-Path $PWD 'ui-test/status.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp.Dispose()
+          }
+
+      # ---------------------------------------------------------------- 6
       - name: Updater gegen das echte Release prüfen
         shell: pwsh
         run: |
