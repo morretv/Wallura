@@ -13,9 +13,11 @@ weiterhin **mpv**.
 
 ## Installieren
 
-Ein fertiges Setup für 3.0 gibt es noch nicht. Wer die Python-Fassung 2.3.0 nutzt, bleibt
-bei den vorhandenen Releases; ein späteres 3.0-Setup ersetzt die Installation **in-place**
-und übernimmt `%APPDATA%\Wallura` (Bibliothek, Einstellungen, Konten).
+Ein fertiges 3.0-Setup gibt es noch nicht, nur den Testbau **`v3.0.0-test1`** (Pre-Release,
+kein „Latest“): Er dient dem Update-Test auf Windows und ersetzt eine 2.3.0-Installation
+**in-place**, `%APPDATA%\Wallura` (Bibliothek, Einstellungen, Konten) bleibt erhalten.
+Wer die Python-Fassung 2.3.0 nutzt, bekommt ihn nicht automatisch angeboten – `/releases/latest`
+bleibt bei 2.3.0.
 
 Selbst bauen (Windows, .NET 10 SDK und Inno Setup):
 
