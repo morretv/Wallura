@@ -206,6 +206,86 @@ jobs:
             Format-List TimeCreated, Id, LevelDisplayName, Message | Out-String | Add-Content $report
 
       # ---------------------------------------------------------------- 4
+      - name: Video als Wallpaper prüfen (mpv)
+        shell: pwsh
+        run: |
+          $report = 'ui-test/report.txt'
+          $app = "$env:LOCALAPPDATA\Programs\Wallura"
+          $cfgDir = "$env:APPDATA\Wallura"
+          "`n== Video als Wallpaper ==" | Add-Content $report
+          Get-Process Wallura -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+
+          $video = Join-Path $env:TEMP 'wallura-test.mp4'
+          if (Get-Command ffmpeg -ErrorAction SilentlyContinue) {
+            & ffmpeg -y -f lavfi -i "testsrc=size=1280x720:rate=30:duration=20" -pix_fmt yuv420p $video 2>$null
+          }
+          if (-not (Test-Path $video)) {
+            Invoke-WebRequest 'https://media.w3.org/2010/05/sintel/trailer.mp4' -OutFile $video
+          }
+          "Testvideo: $video, $((Get-Item $video).Length) Bytes" | Add-Content $report
+
+          $cfg = [ordered]@{
+            items = @(@{ id = 'test-1'; src = $video; kind = 'local'; title = 'Testvideo' })
+            assign = @{ '0' = 'test-1' }
+            volume = 0
+            fit = 'cover'
+            auto_update = $false
+            schema = 3
+            appearance = 'Glas'
+            bar = @{ on = $false }
+            notch = @{ on = $false }
+            widgets = @{ music = $false }
+            desk = @{ clock = $false }
+          }
+          $cfg | ConvertTo-Json -Depth 6 | Set-Content "$cfgDir\config.json" -Encoding UTF8
+
+          # Andere Fenster weg, damit das Wallpaper zu sehen ist.
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class WalluraWin {
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+          }
+          "@
+          Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.ProcessName -notlike '*Wallura*' } |
+            ForEach-Object { [WalluraWin]::ShowWindow($_.MainWindowHandle, 6) | Out-Null }
+          Start-Sleep -Seconds 2
+
+          $proc = Start-Process "$app\Wallura.exe" -ArgumentList '--minimized' -PassThru
+          Start-Sleep -Seconds 25
+          $proc.Refresh()
+          "Wallura läuft: $(-not $proc.HasExited), eigenes Fenster sichtbar: $($proc.MainWindowHandle -ne 0)" | Add-Content $report
+
+          $mpv = Get-CimInstance Win32_Process -Filter "Name = 'mpv.exe'" -ErrorAction SilentlyContinue
+          "mpv-Prozesse: $(@($mpv).Count)" | Add-Content $report
+          foreach ($m in @($mpv)) { "  PID $($m.ProcessId): $($m.CommandLine)" | Add-Content $report }
+          if (Test-Path "$cfgDir\mpv_0.log") {
+            "-- mpv_0.log (letzte Zeilen) --" | Add-Content $report
+            Get-Content "$cfgDir\mpv_0.log" -Tail 15 | Add-Content $report
+          }
+          if (Test-Path "$cfgDir\error.log") {
+            "-- error.log --" | Add-Content $report
+            Get-Content "$cfgDir\error.log" -Tail 25 | Add-Content $report
+          }
+
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          function Shot($name) {
+            $bmp = New-Object System.Drawing.Bitmap $vs.Width, $vs.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($vs.Left, $vs.Top, 0, 0, $bmp.Size)
+            $bmp.Save((Join-Path $PWD "ui-test/$name"), [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+          }
+          Shot 'wallpaper-1.png'
+          Start-Sleep -Seconds 6
+          Shot 'wallpaper-2.png'
+          $a = (Get-FileHash 'ui-test/wallpaper-1.png').Hash
+          $b = (Get-FileHash 'ui-test/wallpaper-2.png').Hash
+          "Bild 1 und 2 unterschiedlich (Video läuft): $($a -ne $b)" | Add-Content $report
+
+      # ---------------------------------------------------------------- 5
       - name: Updater gegen das echte Release prüfen
         shell: pwsh
         run: |
