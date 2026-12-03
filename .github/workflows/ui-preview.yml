@@ -32,7 +32,7 @@ jobs:
           "Wallura UI-Vorschau" | Set-Content ui-test/report.txt
           "Läufer: $env:IMAGE_OS, Session: $((Get-Process -Id $PID).SessionId)" | Add-Content ui-test/report.txt
 
-          dotnet publish src/Wallura.App/Wallura.App.csproj -c Release -r win-x64 --self-contained false -o ui-test/build
+          dotnet publish src/Wallura.App/Wallura.App.csproj -c Release -r win-x64 --self-contained true -p:DebugType=none -o ui-test/build
           if (-not (Test-Path 'ui-test/build/Wallura.exe')) { throw 'Wallura.exe wurde nicht gebaut' }
 
           python fetch_tools.py
