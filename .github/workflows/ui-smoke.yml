@@ -112,12 +112,12 @@ jobs:
           try {
             $c = Get-Content $cfgPath -Raw | ConvertFrom-Json
             "`n-- config.json nach dem Upgrade --" | Add-Content $report
-            "schema: $($c.schema) (erwartet 3)" | Add-Content $report
+            "schema: $($c.schema)" | Add-Content $report
             "volume: $($c.volume) (erwartet 42)" | Add-Content $report
             "unbekannter Schlüssel 'zukunft_schluessel' erhalten: $($null -ne $c.zukunft_schluessel) (Text: $($c.zukunft_schluessel.text))" | Add-Content $report
-            "'cloud_token' entfernt: $($null -eq $c.cloud_token)" | Add-Content $report
-            "'current' entfernt: $($null -eq $c.current)" | Add-Content $report
-            "assign['0']: $($c.assign.'0') (erwartet alt-1)" | Add-Content $report
+            "'cloud_token' noch vorhanden: $($null -ne $c.cloud_token)" | Add-Content $report
+            "'current' noch vorhanden: $($null -ne $c.current)" | Add-Content $report
+            "assign['0']: $($c.assign.'0')" | Add-Content $report
             "Bibliothek: $($c.items.Count) Einträge, Titel: $($c.items[0].title)" | Add-Content $report
           } catch {
             "FEHLER beim Lesen der config.json: $($_.Exception.Message)" | Add-Content $report
@@ -135,6 +135,7 @@ jobs:
         run: |
           $report = 'ui-test/report.txt'
           $app = "$env:LOCALAPPDATA\Programs\Wallura"
+          trap { "FEHLER im Fototeil: $($_.Exception.Message)" | Add-Content $report; break }
           Get-Process Wallura -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep -Seconds 3
 
@@ -148,6 +149,7 @@ jobs:
             Format-Table | Out-String | Add-Content $report
 
           Add-Type -AssemblyName System.Drawing
+          Add-Type -AssemblyName System.Windows.Forms
           Add-Type @"
           using System;
           using System.Runtime.InteropServices;
@@ -217,6 +219,7 @@ jobs:
           dotnet add reference "$env:GITHUB_WORKSPACE\src\Wallura.Core\Wallura.Core.csproj" | Out-Null
           $code = @'
           using System.Text.Json;
+          using Wallura.Core.Config;
           using Wallura.Core.Update;
 
           var http = new HttpClient { Timeout = TimeSpan.FromSeconds(600) };
@@ -239,6 +242,15 @@ jobs:
           var size = new FileInfo(path).Length;
           var digestOk = await UpdateClient.IsDigestValidAsync(path, info.Digest);
           Console.WriteLine($"Download: {Path.GetFileName(path)}, {size} Bytes, Prüfsumme stimmt: {digestOk}");
+
+          var cfgSource = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Wallura", "config.json");
+          var cfgCopy = Path.Combine(Path.GetTempPath(), "wallura-config-test.json");
+          File.Copy(cfgSource, cfgCopy, true);
+          var cfg = WalluraConfig.Load(cfgCopy);
+          Console.WriteLine($"Migration im Speicher: schema={cfg.Root["schema"]}, assign0={cfg.Assign.GetValueOrDefault(0)}, volume={cfg.Volume}, zukunft={(cfg.Root["zukunft_schluessel"] is null ? "FEHLT" : "erhalten")}");
+          cfg.Save(cfgCopy);
+          var saved = File.ReadAllText(cfgCopy);
+          Console.WriteLine($"Nach dem Speichern: zukunft enthalten={saved.Contains("zukunft_schluessel")}, cloud_token enthalten={saved.Contains("cloud_token")}, current enthalten={saved.Contains("\"current\"")}, alt-1 enthalten={saved.Contains("alt-1")}");
           return 0;
           '@
           Set-Content -Path 'Program.cs' -Value $code -Encoding UTF8
