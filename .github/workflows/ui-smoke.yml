@@ -295,6 +295,9 @@ jobs:
           $video = Join-Path $env:TEMP 'wallura-test.mp4'
           $mpvExe = "$app\tools\mpv.exe"
           "`n== mpv-Diagnose ==" | Add-Content $report
+          New-Item -ItemType Directory -Force -Path "$data\tools" | Out-Null
+          Copy-Item "$app\tools\mpv.exe" "$data\tools\mpv.exe" -Force
+          "mpv zusätzlich nach $data\tools kopiert (erster Kandidat von FindMpv)" | Add-Content $report
           Get-Process Wallura -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep -Seconds 2
 
