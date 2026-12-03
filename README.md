@@ -13,8 +13,10 @@ weiterhin **mpv**.
 
 ## Installieren
 
-Ein fertiges 3.0-Setup gibt es noch nicht, nur den Testbau **`v3.0.0-test1`** (Pre-Release,
-kein „Latest“): Er dient dem Update-Test auf Windows und ersetzt eine 2.3.0-Installation
+Ein fertiges 3.0-Setup gibt es noch nicht, nur den Testbau **`v3.0.0-test2`** (Pre-Release,
+kein „Latest“): Er behebt das seit `v3.0.0-test1` fehlende Wallpaper (Monitor-Erkennung,
+mpv-Start) und bringt das blaue Design zurück. Er dient dem Update-Test auf Windows und
+ersetzt eine 2.3.0-Installation
 **in-place**, `%APPDATA%\Wallura` (Bibliothek, Einstellungen, Konten) bleibt erhalten.
 Wer die Python-Fassung 2.3.0 nutzt, bekommt ihn nicht automatisch angeboten – `/releases/latest`
 bleibt bei 2.3.0.

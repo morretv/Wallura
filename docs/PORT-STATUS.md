@@ -87,7 +87,7 @@ schätzen.
 1. `dotnet build Wallura.sln` und `dotnet test Wallura.sln` (muss 75/75 sein).
 2. `build_installer.bat` → `installer\Wallura-Setup.exe`.
 3. **Update-Test:** Wallura 2.3.0 installieren, Daten anlegen (Bibliothek, Einstellungen,
-   Anmeldung), dann ein **Test-Release** als Pre-Release mit Tag `v3.0.0-test1`
+   Anmeldung), dann ein **Test-Release** als Pre-Release mit Tag `v3.0.0-test2`
    veröffentlichen. `/releases/latest` ignoriert Pre-Releases; für den Test deshalb
    `update_repo` in der Config auf ein Test-Repo zeigen oder das Pre-Release
    ausdrücklich als „Latest" markieren. Danach prüfen:
