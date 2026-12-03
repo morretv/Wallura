@@ -55,4 +55,8 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
+          name: Wallura ${{ github.ref_name }}
           files: installer/Wallura-Setup.exe
+          # Tag mit Bindestrich (z. B. v3.0.0-test1) wird Pre-Release: /releases/latest
+          # bleibt dann bei 2.3.0 und keine 2.x-Installation zieht den Testbuild.
+          prerelease: ${{ contains(github.ref_name, '-') }}
