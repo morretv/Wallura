@@ -179,12 +179,31 @@ jobs:
 
           Get-Process Wallura -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep -Seconds 2
+
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class WalluraWin {
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+          }
+          "@
+          Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.ProcessName -notlike '*Wallura*' } |
+            ForEach-Object { [WalluraWin]::ShowWindow($_.MainWindowHandle, 6) | Out-Null }
+          Start-Sleep -Seconds 2
+
+          $assign = (Get-Content "$cfgDir\config.json" -Raw | ConvertFrom-Json).assign | ConvertTo-Json -Compress
+          "config.assign beim Start: $assign" | Add-Content $report
+
           $proc = Start-Process (Join-Path $app 'Wallura.exe') -ArgumentList '--minimized' -PassThru
           Start-Sleep -Seconds 40
 
           $mpv = @(Get-CimInstance Win32_Process -Filter "Name = 'mpv.exe'" -ErrorAction SilentlyContinue)
           "mpv-Prozesse: $($mpv.Count)" | Add-Content $report
           foreach ($m in $mpv) { "  PID $($m.ProcessId): $($m.CommandLine)" | Add-Content $report }
+
+          foreach ($f in @('error.log', 'mpv_start.log', 'mpv_0.log')) {
+            if (Test-Path (Join-Path $cfgDir $f)) { Copy-Item (Join-Path $cfgDir $f) "ui-test/$f" -Force }
+          }
 
           Add-Type -AssemblyName System.Drawing, System.Windows.Forms
           $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
@@ -210,5 +229,6 @@ jobs:
           name: wallura-ui-preview
           path: |
             ui-test/*.png
+            ui-test/*.log
             ui-test/report.txt
           if-no-files-found: warn
