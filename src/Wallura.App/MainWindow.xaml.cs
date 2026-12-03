@@ -19,6 +19,8 @@ public partial class MainWindow : Window
         _services = services;
         InitializeComponent();
 
+        FitToWorkArea();
+
         VersionChip.Text = "v" + AppServices.Version;
         StatusText.Text = "Bereit.";
         MpvState.Text = $"mpv: {(services.Wallpaper.IsRunning ? "läuft" : "bereit")}";
@@ -36,6 +38,65 @@ public partial class MainWindow : Window
 
         Closing += OnClosing;
         SourceInitialized += (_, _) => ApplyGlass();
+        PreviewKeyDown += OnPreviewKeyDown;
+    }
+
+    /// <summary>Kleine Bildschirme: das Fenster darf nicht größer als der Arbeitsbereich sein.</summary>
+    private void FitToWorkArea()
+    {
+        var area = SystemParameters.WorkArea;
+        var width = Math.Min(Width, area.Width - 24);
+        var height = Math.Min(Height, area.Height - 24);
+        if (width <= 0)
+        {
+            width = area.Width;
+        }
+
+        if (height <= 0)
+        {
+            height = area.Height;
+        }
+
+        MinWidth = Math.Min(MinWidth, width);
+        MinHeight = Math.Min(MinHeight, height);
+        Width = width;
+        Height = height;
+    }
+
+    /// <summary>Leertaste, N, R und F – dieselben Kürzel wie in der Python-Fassung.</summary>
+    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.None)
+        {
+            return;
+        }
+
+        // In Eingabefeldern und offenen Listen haben die Tasten ihre normale Bedeutung.
+        if (Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase
+            or PasswordBox or ComboBox or ComboBoxItem)
+        {
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case Key.Space:
+                _services.TogglePause();
+                e.Handled = true;
+                break;
+            case Key.N:
+                _services.NextWallpaper();
+                e.Handled = true;
+                break;
+            case Key.R:
+                _services.RandomWallpaper();
+                e.Handled = true;
+                break;
+            case Key.F:
+                _services.ToggleFavoriteCurrent();
+                e.Handled = true;
+                break;
+        }
     }
 
     private void ApplyGlass()

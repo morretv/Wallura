@@ -49,7 +49,7 @@ public sealed class InfoView : UserControl
 
         var shortcuts = new StackPanel();
         shortcuts.Children.Add(Ui.H2("Tastenkürzel"));
-        shortcuts.Children.Add(Ui.Muted("Leertaste: Pause · N: nächstes Wallpaper · R: neu laden · F: Favorit · Strg+V: einfügen"));
+        shortcuts.Children.Add(Ui.Muted("Leertaste: Pause · N: nächstes Wallpaper · R: zufälliges Wallpaper · F: Favorit · Esc: Kontroll-Panel schließen · Strg+V: einfügen"));
         panel.Children.Add(WithSpacing(Ui.Card(shortcuts)));
 
         Content = new ScrollViewer

@@ -20,7 +20,7 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!-- Reiterleiste: reiner Text, aktiver Reiter grün -->
+            <!-- Reiterleiste: reiner Text, aktiver Reiter blau -->
             <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Hidden"
                           VerticalScrollBarVisibility="Disabled" Margin="18,14,18,4">
                 <StackPanel x:Name="TabBar" Orientation="Horizontal" />

@@ -180,10 +180,7 @@ internal static class Ui
         var combo = new ComboBox
         {
             Width = width,
-            Background = Brush("SurfaceAltBrush"),
-            Foreground = Brush("TextBrush"),
-            BorderBrush = Brush("BorderBrush"),
-            Padding = new Thickness(8, 5, 8, 5),
+            Style = Style("Combo"),
         };
         foreach (var item in items)
         {

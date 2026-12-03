@@ -14,6 +14,7 @@ public sealed class LibraryView : UserControl
     private readonly AppServices _services;
     private readonly WrapPanel _grid = new() { Margin = new Thickness(0, 6, 0, 0) };
     private readonly ComboBox _monitor;
+    private readonly List<int?> _monitorTargets;
 
     public LibraryView(AppServices services)
     {
@@ -33,7 +34,9 @@ public sealed class LibraryView : UserControl
         header.Children.Add(titles);
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VAlign.Center };
-        _monitor = Ui.Combo(MonitorNames(), MonitorNames()[0], _ => { }, 168);
+        var (monitorNames, monitorTargets) = MonitorChoices();
+        _monitorTargets = monitorTargets;
+        _monitor = Ui.Combo(monitorNames, monitorNames[0], _ => { }, 168);
         _monitor.Margin = new Thickness(0, 0, 8, 0);
         actions.Children.Add(_monitor);
         actions.Children.Add(Ui.Button("Datei hinzufügen", "GhostButton", (_, _) => AddFiles(), 12.5));
@@ -61,26 +64,39 @@ public sealed class LibraryView : UserControl
         Refresh();
     }
 
-    private static List<string> MonitorNames()
+    /// <summary>Namen und zugehörige Monitor-Indizes; die Liste ist nicht zwangsläufig 1:1 numeriert.</summary>
+    private static (List<string> Names, List<int?> Targets) MonitorChoices()
     {
-        var list = new List<string> { "Alle Monitore" };
+        var names = new List<string> { "Alle Monitore" };
+        var targets = new List<int?> { null };
         try
         {
-            foreach (var monitor in Interop.MonitorService.All())
+            var monitors = Interop.MonitorService.All();
+            foreach (var monitor in monitors)
             {
-                list.Add($"Monitor {monitor.Index + 1}");
+                names.Add($"Monitor {monitor.Index + 1}");
+                targets.Add(monitor.Index);
+            }
+
+            if (monitors.Count == 0)
+            {
+                names.Add("Monitor 1");
+                targets.Add(0);
             }
         }
         catch (Exception)
         {
-            list.Add("Monitor 1");
+            names.Add("Monitor 1");
+            targets.Add(0);
         }
 
-        return list;
+        return (names, targets);
     }
 
     private int? SelectedMonitor()
-        => _monitor.SelectedIndex <= 0 ? null : _monitor.SelectedIndex - 1;
+        => _monitor.SelectedIndex >= 0 && _monitor.SelectedIndex < _monitorTargets.Count
+            ? _monitorTargets[_monitor.SelectedIndex]
+            : null;
 
     private void Refresh()
     {
@@ -235,8 +251,8 @@ public sealed class LibraryView : UserControl
     private static Brush Placeholder(string id)
     {
         var hash = Math.Abs(id.GetHashCode());
-        var a = Color.FromRgb((byte)(20 + hash % 40), (byte)(40 + hash % 50), (byte)(60 + hash % 60));
-        var b = Color.FromRgb((byte)(30 + hash % 70), (byte)(90 + hash % 60), (byte)(70 + hash % 50));
+        var a = Color.FromRgb((byte)(16 + hash % 30), (byte)(34 + hash % 40), (byte)(58 + hash % 50));
+        var b = Color.FromRgb((byte)(30 + hash % 60), (byte)(96 + hash % 70), (byte)(130 + hash % 80));
         return new LinearGradientBrush(a, b, 45);
     }
 

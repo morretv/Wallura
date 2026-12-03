@@ -31,6 +31,7 @@ public sealed class AppServices : IDisposable
     private readonly CancellationTokenSource _background = new();
 
     private DateTime _lastRotate = DateTime.UtcNow;
+    private DateTime _lastWallpaperStart = DateTime.MinValue;
     private PhoneDashboardServer? _phone;
 
     private AppServices(string dataDirectory)
@@ -185,6 +186,25 @@ public sealed class AppServices : IDisposable
 
             File.AppendAllText(ErrorLogPath,
                 $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {context}: {exception}{Environment.NewLine}");
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    /// <summary>Schreibt eine Meldung ohne Exception ins Fehlerprotokoll.</summary>
+    public void LogMessage(string context, string message)
+    {
+        try
+        {
+            var info = new FileInfo(ErrorLogPath);
+            if (info.Exists && info.Length > 1_000_000)
+            {
+                File.Move(ErrorLogPath, ErrorLogPath + ".1", overwrite: true);
+            }
+
+            File.AppendAllText(ErrorLogPath,
+                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {context}: {message}{Environment.NewLine}");
         }
         catch (Exception)
         {
@@ -433,11 +453,17 @@ public sealed class AppServices : IDisposable
         RestartWallpaper();
         await Task.CompletedTask;
         NotifyChanged();
-        Say("Wallpaper angewendet.");
+
+        // Fehler nicht mit einer Erfolgsmeldung überschreiben.
+        if (Wallpaper.LastError is null)
+        {
+            Say("Wallpaper angewendet.");
+        }
     }
 
     public void RestartWallpaper()
     {
+        _lastWallpaperStart = DateTime.UtcNow;
         var monitors = MonitorService.All();
         var assignments = new List<(int, Rect, string)>();
         foreach (var monitor in monitors)
@@ -460,8 +486,96 @@ public sealed class AppServices : IDisposable
         Wallpaper.Start(assignments, Config.Volume, Config.Fit, Config.Volume == 0, null);
         if (Wallpaper.LastError is not null)
         {
+            LogMessage("Wallpaper", Wallpaper.LastError);
             Say(Wallpaper.LastError);
         }
+    }
+
+    // ---- Tastenkürzel ----------------------------------------------------
+    public void TogglePause()
+    {
+        if (!Wallpaper.IsRunning)
+        {
+            Say("Kein Wallpaper aktiv – zuerst eines anwenden.");
+            return;
+        }
+
+        var paused = !Wallpaper.IsPaused;
+        Wallpaper.SetPause(paused);
+        Say(paused ? "Pausiert." : "Läuft weiter.");
+    }
+
+    public void NextWallpaper()
+    {
+        var items = Config.Items;
+        if (items.Count == 0)
+        {
+            Say("Kein Wallpaper in der Bibliothek.");
+            return;
+        }
+
+        var current = Config.Assign.Values.FirstOrDefault();
+        var index = -1;
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (items[i].Id == current)
+            {
+                index = i;
+                break;
+            }
+        }
+
+        var next = items[(index + 1) % items.Count];
+        PlayOnAllMonitors(next);
+        Say($"Wallpaper: {next.Title}");
+    }
+
+    public void RandomWallpaper()
+    {
+        if (Config.Items.Count == 0)
+        {
+            Say("Kein Wallpaper in der Bibliothek.");
+            return;
+        }
+
+        var current = Config.Assign.Values.FirstOrDefault();
+        var pool = Config.Items.Where(item => item.Id != current).ToList();
+        if (pool.Count == 0)
+        {
+            pool = Config.Items.ToList();
+        }
+
+        var pick = pool[Random.Shared.Next(pool.Count)];
+        PlayOnAllMonitors(pick);
+        Say($"Zufällig: {pick.Title}");
+    }
+
+    public void ToggleFavoriteCurrent()
+    {
+        var current = Config.Assign.Values.FirstOrDefault();
+        var entry = Config.Items.FirstOrDefault(item => item.Id == current);
+        if (entry is null)
+        {
+            Say("Kein Wallpaper aktiv.");
+            return;
+        }
+
+        SetFavorite(entry.Id, !IsFavorite(entry));
+        Say(IsFavorite(entry)
+            ? $"„{entry.Title}“ ist jetzt Favorit."
+            : $"„{entry.Title}“ ist kein Favorit mehr.");
+    }
+
+    private void PlayOnAllMonitors(LibraryEntry entry)
+    {
+        foreach (var monitor in MonitorService.All())
+        {
+            Config.Assign[monitor.Index] = entry.Id;
+        }
+
+        SaveConfig();
+        RestartWallpaper();
+        NotifyChanged();
     }
 
     // ---- Looks und Setup teilen -----------------------------------------
@@ -995,6 +1109,12 @@ public sealed class AppServices : IDisposable
     private void RestartCrashedMpv()
     {
         if (Config.Items.Count == 0 || !Config.Assign.Any())
+        {
+            return;
+        }
+
+        // Nach einem Fehlstart nicht im Sekundentakt neue mpv-Prozesse starten.
+        if (DateTime.UtcNow - _lastWallpaperStart < TimeSpan.FromSeconds(30))
         {
             return;
         }

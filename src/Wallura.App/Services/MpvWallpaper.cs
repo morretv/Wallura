@@ -12,6 +12,9 @@ namespace Wallura.App.Services;
 /// </summary>
 public sealed class MpvWallpaper : IDisposable
 {
+    /// <summary>Ein langsamer Rechner braucht länger als ein paar Sekunden, bis mpv zeichnet.</summary>
+    private static readonly TimeSpan WindowTimeout = TimeSpan.FromSeconds(20);
+
     private readonly string _toolsDirectory;
     private readonly string _logDirectory;
     private readonly List<Instance> _instances = new();
@@ -25,6 +28,8 @@ public sealed class MpvWallpaper : IDisposable
     }
 
     public string? LastError { get; private set; }
+
+    public bool IsPaused => _paused;
 
     public bool IsRunning
     {
@@ -46,14 +51,17 @@ public sealed class MpvWallpaper : IDisposable
     {
         Stop();
         Directory.CreateDirectory(_logDirectory);
+        LastError = null;
 
         var mpv = FindMpv(extraPath);
         if (mpv is null)
         {
-            LastError = $"mpv.exe nicht gefunden (gesucht in {_toolsDirectory}).";
+            Fail($"mpv.exe nicht gefunden (gesucht in {_toolsDirectory} und " +
+                 $"{Path.Combine(AppContext.BaseDirectory, "tools")}).");
             return;
         }
 
+        var errors = new List<string>();
         foreach (var (monitor, bounds, source) in assignments)
         {
             if (string.IsNullOrWhiteSpace(source))
@@ -71,8 +79,14 @@ public sealed class MpvWallpaper : IDisposable
             }
             catch (Exception ex)
             {
-                LastError = $"mpv auf Monitor {monitor + 1}: {ex.Message}";
+                errors.Add($"Monitor {monitor + 1}: {ex.Message}");
             }
+        }
+
+        if (errors.Count > 0)
+        {
+            Fail(string.Join(" | ", errors));
+            return;
         }
 
         if (_paused && _instances.Count > 0)
@@ -90,9 +104,7 @@ public sealed class MpvWallpaper : IDisposable
         }
 
         candidates.Add(Path.Combine(_toolsDirectory, "mpv.exe"));
-
-        var appDirectory = AppContext.BaseDirectory;
-        candidates.Add(Path.Combine(appDirectory, "tools", "mpv.exe"));
+        candidates.Add(Path.Combine(AppContext.BaseDirectory, "tools", "mpv.exe"));
 
         foreach (var candidate in candidates)
         {
@@ -112,54 +124,102 @@ public sealed class MpvWallpaper : IDisposable
         var pipe = $"wallura-{Environment.ProcessId}-{monitor}";
         var log = Path.Combine(_logDirectory, $"mpv_{monitor}.log");
 
-        var args = new List<string>
-        {
-            "--no-config",
-            "--idle=yes",
-            "--loop-file=inf",
-            "--no-osc",
-            "--no-osd-bar",
-            "--no-border",
-            "--ontop=no",
-            "--focus-on-open=no",
-            "--input-ipc-server=\\\\.\\pipe\\" + pipe,
-            $"--title={title}",
-            $"--log-file=\"{log}\"",
-            "--hwdec=auto-safe",
-            "--no-stop-screensaver",
-            "--cursor-autohide=always",
-            $"--volume={Math.Clamp(volume, 0, 100)}",
-            muted || volume == 0 ? "--aid=no" : "--aid=auto",
-            fit switch
-            {
-                "contain" => "--panscan=0.0 --keepaspect=yes",
-                "stretch" => "--keepaspect=no",
-                _ => "--panscan=1.0 --keepaspect=yes",
-            },
-            source,
-        };
-
         var startInfo = new ProcessStartInfo(mpvPath)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = Path.GetDirectoryName(mpvPath) ?? AppContext.BaseDirectory,
-            Arguments = string.Join(' ', args),
         };
 
-        var process = Process.Start(startInfo) ?? throw new InvalidOperationException("mpv konnte nicht gestartet werden.");
+        // Ein Argument je Eintrag: Windows setzt die Anführungszeichen selbst,
+        // Pfade mit Leerzeichen bleiben dadurch heil.
+        foreach (var argument in BuildArguments(title, $@"\\.\pipe\{pipe}", log, volume, fit, muted))
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
 
-        var hwnd = WaitForWindow(title, TimeSpan.FromSeconds(6));
+        startInfo.ArgumentList.Add(source);
+
+        var process = Process.Start(startInfo)
+            ?? throw new InvalidOperationException("mpv konnte nicht gestartet werden.");
+
+        var hwnd = WaitForWindow(title, process, WindowTimeout);
         if (hwnd == IntPtr.Zero)
         {
-            throw new InvalidOperationException("mpv-Fenster erschien nicht.");
+            var exited = process.HasExited;
+            var exitCode = exited ? process.ExitCode : 0;
+            var tail = ReadLogTail(log);
+            KillQuietly(process);
+
+            throw new InvalidOperationException(exited
+                ? $"mpv wurde sofort beendet (Code {exitCode}).{tail}"
+                : $"mpv-Fenster erschien nicht.{tail}");
         }
 
         Embed(hwnd, bounds);
+
+        if (process.HasExited)
+        {
+            throw new InvalidOperationException($"mpv wurde direkt nach dem Einbetten beendet (Code {process.ExitCode}).");
+        }
+
         return new Instance(process, hwnd, pipe, monitor);
     }
 
-    private static IntPtr WaitForWindow(string title, TimeSpan timeout)
+    private static IEnumerable<string> BuildArguments(
+        string title, string pipe, string log, int volume, string fit, bool muted)
+    {
+        var arguments = new List<string>
+        {
+            "--no-config",
+            // Ohne force-window bleibt mpv bei Problemen mit der Quelle lautlos und ohne Fenster.
+            "--force-window=immediate",
+            "--idle=yes",
+            "--keep-open=yes",
+            "--loop-file=inf",
+            "--image-display-duration=inf",
+            "--no-osc",
+            "--no-osd-bar",
+            "--no-border",
+            "--ontop=no",
+            "--focus-on-open=no",
+            "--no-input-default-bindings",
+            "--input-cursor=no",
+            "--window-dragging=no",
+            "--sub-auto=no",
+            "--sid=no",
+            "--audio-display=no",
+            "--no-terminal",
+            "--msg-level=all=warn",
+            $"--input-ipc-server={pipe}",
+            $"--title={title}",
+            $"--log-file={log}",
+            "--hwdec=auto-safe",
+            "--stop-screensaver=no",
+            "--cursor-autohide=always",
+            $"--volume={Math.Clamp(volume, 0, 100)}",
+            muted || volume == 0 ? "--aid=no" : "--aid=auto",
+        };
+
+        switch (fit)
+        {
+            case "contain":
+                arguments.Add("--panscan=0.0");
+                arguments.Add("--keepaspect=yes");
+                break;
+            case "stretch":
+                arguments.Add("--keepaspect=no");
+                break;
+            default:
+                arguments.Add("--panscan=1.0");
+                arguments.Add("--keepaspect=yes");
+                break;
+        }
+
+        return arguments;
+    }
+
+    private static IntPtr WaitForWindow(string title, Process process, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < deadline)
@@ -168,6 +228,11 @@ public sealed class MpvWallpaper : IDisposable
             if (hwnd != IntPtr.Zero)
             {
                 return hwnd;
+            }
+
+            if (process.HasExited)
+            {
+                return IntPtr.Zero;
             }
 
             Thread.Sleep(120);
@@ -268,6 +333,58 @@ public sealed class MpvWallpaper : IDisposable
         catch (Exception)
         {
             // mpv antwortet nicht – beim nächsten Neustart wieder.
+        }
+    }
+
+    private static string ReadLogTail(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return string.Empty;
+            }
+
+            var lines = File.ReadAllLines(path).TakeLast(3).Select(line => line.Trim());
+            var text = string.Join(" | ", lines);
+            return string.IsNullOrWhiteSpace(text) ? string.Empty : " " + text;
+        }
+        catch (Exception)
+        {
+            return string.Empty;
+        }
+    }
+
+    private static void KillQuietly(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                process.WaitForExit(2000);
+            }
+        }
+        catch (Exception)
+        {
+        }
+
+        process.Dispose();
+    }
+
+    private void Fail(string message)
+    {
+        LastError = message;
+        try
+        {
+            Directory.CreateDirectory(_logDirectory);
+            File.AppendAllText(
+                Path.Combine(_logDirectory, "mpv_start.log"),
+                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {message}{Environment.NewLine}");
+        }
+        catch (Exception)
+        {
+            // Auch das Protokoll darf den Start nicht verhindern.
         }
     }
 
