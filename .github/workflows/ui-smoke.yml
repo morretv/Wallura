@@ -358,7 +358,13 @@ jobs:
             if ($btn) {
               $invoke = $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
               $invoke.Invoke()
-              Start-Sleep -Seconds 12
+              foreach ($warten in @(300, 700, 1500, 4000)) {
+                Start-Sleep -Milliseconds $warten
+                $snap = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+                $zeilen = @($snap | ForEach-Object { $_.Current.Name } | Where-Object { $_ })
+                "Status nach $($warten) ms: " + ($zeilen | Select-Object -Last 3) -join ' | ' | Add-Content $report
+              }
+              Start-Sleep -Seconds 8
               $after = @(Get-Process mpv -ErrorAction SilentlyContinue)
               "mpv nach Klick: $($after.Count)" | Add-Content $report
               $texts2 = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
