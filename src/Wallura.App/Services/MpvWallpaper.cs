@@ -143,6 +143,7 @@ public sealed class MpvWallpaper : IDisposable
         }
 
         startInfo.ArgumentList.Add(source);
+        Note("Befehl: " + string.Join(' ', startInfo.ArgumentList));
 
         var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException("mpv konnte nicht gestartet werden.");
@@ -186,7 +187,8 @@ public sealed class MpvWallpaper : IDisposable
             "--no-osd-bar",
             "--no-border",
             "--ontop=no",
-            "--focus-on-open=no",
+            // --focus-on-open wurde in mpv entfernt; ein unbekannter Name beendet mpv sofort.
+            "--focus-on=never",
             "--no-input-default-bindings",
             "--input-cursor=no",
             "--window-dragging=no",
@@ -349,7 +351,7 @@ public sealed class MpvWallpaper : IDisposable
                 return string.Empty;
             }
 
-            var lines = File.ReadAllLines(path).TakeLast(3).Select(line => line.Trim());
+            var lines = File.ReadAllLines(path).TakeLast(6).Select(line => line.Trim());
             var text = string.Join(" | ", lines);
             return string.IsNullOrWhiteSpace(text) ? string.Empty : " " + text;
         }
