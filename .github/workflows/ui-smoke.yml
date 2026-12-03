@@ -1,0 +1,252 @@
+name: UI-Test (Testfläche)
+
+# Nur für den Test auf einem echten Windows-Läufer. Wird NICHT von main/dotnet
+# ausgelöst, sondern nur von Push auf den Zweig ci/ui-smoke.
+on:
+  push:
+    branches: [ci/ui-smoke]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ui:
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      # ---------------------------------------------------------------- 1
+      - name: 2.3.0 installieren, Alt-Konfiguration anlegen
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          New-Item -ItemType Directory -Force -Path ui-test | Out-Null
+          $report = 'ui-test/report.txt'
+          "Wallura UI-Test auf Windows" | Set-Content $report
+          "Läufer: $env:IMAGE_OS, Session: $((Get-Process -Id $PID).SessionId)" | Add-Content $report
+
+          Invoke-WebRequest 'https://github.com/morretv/Wallura/releases/download/v2.3.0/Wallura-Setup.exe' -OutFile "$env:TEMP\Wallura-2.3.0.exe"
+          $p = Start-Process "$env:TEMP\Wallura-2.3.0.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait
+          "== 2.3.0 installiert, ExitCode $($p.ExitCode) ==" | Add-Content $report
+
+          $app = "$env:LOCALAPPDATA\Programs\Wallura"
+          "Ordner vorhanden: $(Test-Path $app)" | Add-Content $report
+          Get-ChildItem $app -Filter *.exe | Select-Object Name, Length |
+            Format-Table | Out-String | Add-Content $report
+
+          # 2.x wieder beenden, damit die Konfiguration nicht überschrieben wird.
+          Get-Process Wallura, LiveWall -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+
+          $cfgDir = "$env:APPDATA\Wallura"
+          New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
+          $alt = @'
+          {
+            "items": [
+              { "id": "alt-1", "src": "C:\\Wallpaper\\alt.mp4", "kind": "local", "title": "Altbestand" }
+            ],
+            "volume": 42,
+            "current": "alt-1",
+            "cloud_token": "alter-token",
+            "desk": { "clock": true, "size": 64 },
+            "zukunft_schluessel": { "liste": [1, 2, 3], "text": "muss erhalten bleiben" },
+            "schema": 2
+          }
+          '@
+          $alt.Trim() | Set-Content "$cfgDir\config.json" -Encoding UTF8
+          Copy-Item "$cfgDir\config.json" 'ui-test/config-vor-update.json'
+
+          # Autostart wie bei einem 2.x-Nutzer, der ihn eingeschaltet hat.
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          Set-ItemProperty -Path $run -Name 'Wallura' -Value ('"' + $app + '\Wallura.exe" --minimized')
+
+      # ---------------------------------------------------------------- 2
+      - name: 3.0.0-test1 darüberinstallieren (In-Place-Upgrade)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $report = 'ui-test/report.txt'
+          $app = "$env:LOCALAPPDATA\Programs\Wallura"
+
+          Invoke-WebRequest 'https://github.com/morretv/Wallura/releases/download/v3.0.0-test1/Wallura-Setup.exe' -OutFile "$env:TEMP\Wallura-3.0.0-test1.exe"
+          $p = Start-Process "$env:TEMP\Wallura-3.0.0-test1.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait
+          "`n== 3.0.0-test1 installiert, ExitCode $($p.ExitCode) ==" | Add-Content $report
+
+          $exe = Get-Item "$app\Wallura.exe" -ErrorAction SilentlyContinue
+          if ($exe) {
+            "Wallura.exe: $($exe.Length) Bytes, Dateiversion $($exe.VersionInfo.FileVersion), Produkt $($exe.VersionInfo.ProductVersion)" | Add-Content $report
+          } else {
+            "FEHLER: $app\Wallura.exe fehlt" | Add-Content $report
+          }
+          foreach ($tool in @('tools\mpv.exe', 'tools\yt-dlp.exe')) {
+            "  $tool vorhanden: $(Test-Path (Join-Path $app $tool))" | Add-Content $report
+          }
+
+          # Nach der stillen Installation startet der Installer Wallura --minimized.
+          Start-Sleep -Seconds 10
+          $proc = Get-Process Wallura -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($proc) {
+            "Nach Installation: Prozess läuft, MainWindowHandle=$($proc.MainWindowHandle), Titel='$($proc.MainWindowTitle)'" | Add-Content $report
+          } else {
+            "Nach Installation: KEIN laufender Prozess" | Add-Content $report
+          }
+
+          # --- Konfiguration prüfen ---
+          $cfgPath = "$env:APPDATA\Wallura\config.json"
+          Copy-Item $cfgPath 'ui-test/config-nach-update.json' -ErrorAction SilentlyContinue
+          try {
+            $c = Get-Content $cfgPath -Raw | ConvertFrom-Json
+            "`n-- config.json nach dem Upgrade --" | Add-Content $report
+            "schema: $($c.schema) (erwartet 3)" | Add-Content $report
+            "volume: $($c.volume) (erwartet 42)" | Add-Content $report
+            "unbekannter Schlüssel 'zukunft_schluessel' erhalten: $($null -ne $c.zukunft_schluessel) (Text: $($c.zukunft_schluessel.text))" | Add-Content $report
+            "'cloud_token' entfernt: $($null -eq $c.cloud_token)" | Add-Content $report
+            "'current' entfernt: $($null -eq $c.current)" | Add-Content $report
+            "assign['0']: $($c.assign.'0') (erwartet alt-1)" | Add-Content $report
+            "Bibliothek: $($c.items.Count) Einträge, Titel: $($c.items[0].title)" | Add-Content $report
+          } catch {
+            "FEHLER beim Lesen der config.json: $($_.Exception.Message)" | Add-Content $report
+          }
+
+          # --- Autostart prüfen ---
+          $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $names = $run.PSObject.Properties.Name | Where-Object { $_ -like 'Wallura*' }
+          "Autostart-Werte: $($names -join ', ')" | Add-Content $report
+          "Autostart-Wert: $($run.Wallura)" | Add-Content $report
+
+      # ---------------------------------------------------------------- 3
+      - name: Fenster starten und abfotografieren
+        shell: pwsh
+        run: |
+          $report = 'ui-test/report.txt'
+          $app = "$env:LOCALAPPDATA\Programs\Wallura"
+          Get-Process Wallura -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+
+          $proc = Start-Process "$app\Wallura.exe" -PassThru
+          Start-Sleep -Seconds 30
+          $proc.Refresh()
+          "`n== Sichtbarer Start ==" | Add-Content $report
+          "Prozess beendet: $($proc.HasExited) $(if ($proc.HasExited) { 'ExitCode ' + $proc.ExitCode } else { '' })" | Add-Content $report
+          "MainWindowHandle: $($proc.MainWindowHandle), Titel: '$($proc.MainWindowTitle)'" | Add-Content $report
+          Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object Id, ProcessName, MainWindowTitle |
+            Format-Table | Out-String | Add-Content $report
+
+          Add-Type -AssemblyName System.Drawing
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class WalluraShot {
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+          }
+          "@
+
+          if ($proc.MainWindowHandle -ne 0) {
+            [WalluraShot]::ShowWindow($proc.MainWindowHandle, 9) | Out-Null
+            [WalluraShot]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null
+            Start-Sleep -Seconds 3
+          }
+
+          # 1) ganzer Bildschirm
+          $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          "Bildschirm: $($vs.Width)x$($vs.Height)" | Add-Content $report
+          $bmp = New-Object System.Drawing.Bitmap $vs.Width, $vs.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($vs.Left, $vs.Top, 0, 0, $bmp.Size)
+          $bmp.Save((Join-Path $PWD 'ui-test/desktop.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+          $g.Dispose(); $bmp.Dispose()
+
+          # 2) nur das Wallura-Fenster, auch wenn es verdeckt ist
+          if ($proc.MainWindowHandle -ne 0) {
+            $r = New-Object WalluraShot+RECT
+            [WalluraShot]::GetWindowRect($proc.MainWindowHandle, [ref]$r) | Out-Null
+            $w = [Math]::Max(1, $r.Right - $r.Left); $h = [Math]::Max(1, $r.Bottom - $r.Top)
+            "Fenster: $w x $h bei $($r.Left),$($r.Top)" | Add-Content $report
+            $win = New-Object System.Drawing.Bitmap $w, $h
+            $wg = [System.Drawing.Graphics]::FromImage($win)
+            $hdc = $wg.GetHdc()
+            [WalluraShot]::PrintWindow($proc.MainWindowHandle, $hdc, 2) | Out-Null
+            $wg.ReleaseHdc($hdc); $wg.Dispose()
+            $win.Save((Join-Path $PWD 'ui-test/fenster.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+            $win.Dispose()
+          } else {
+            "Kein Fensterhandle – kein Fensterfoto." | Add-Content $report
+          }
+
+          # Protokoll der App
+          foreach ($f in @("$env:APPDATA\Wallura\error.log", "$env:LOCALAPPDATA\Programs\Wallura\error.log")) {
+            if (Test-Path $f) {
+              "`n-- $f --" | Add-Content $report
+              Get-Content $f -Tail 40 | Add-Content $report
+            }
+          }
+          Get-WinEvent -FilterHashtable @{ LogName='Application'; StartTime=(Get-Date).AddMinutes(-20) } -ErrorAction SilentlyContinue |
+            Where-Object { $_.Message -match 'Wallura' } | Select-Object -First 5 |
+            Format-List TimeCreated, Id, LevelDisplayName, Message | Out-String | Add-Content $report
+
+      # ---------------------------------------------------------------- 4
+      - name: Updater gegen das echte Release prüfen
+        shell: pwsh
+        run: |
+          $report = 'ui-test/report.txt'
+          "`n== Updater (Wallura.Core, echter GitHub-Aufruf) ==" | Add-Content $report
+          $dir = Join-Path $env:TEMP 'updcheck'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Push-Location $dir
+          dotnet new console -n Check --force | Out-Null
+          Push-Location Check
+          dotnet add reference "$env:GITHUB_WORKSPACE\src\Wallura.Core\Wallura.Core.csproj" | Out-Null
+          $code = @'
+          using System.Text.Json;
+          using Wallura.Core.Update;
+
+          var http = new HttpClient { Timeout = TimeSpan.FromSeconds(600) };
+          var client = new UpdateClient(http);
+
+          var latest = await client.CheckAsync(UpdateClient.DefaultRepo, "2.3.0");
+          Console.WriteLine("2.3.0 gegen /releases/latest: " + (latest is null ? "kein Update (erwartet, latest=v2.3.0)" : latest.Version));
+
+          var alt = await client.CheckAsync(UpdateClient.DefaultRepo, "1.0.0");
+          Console.WriteLine("1.0.0 gegen /releases/latest: " + (alt is null ? "kein Update" : alt.Version));
+
+          var json = await http.GetStringAsync("https://api.github.com/repos/MorreTv/Wallura/releases/tags/v3.0.0-test1");
+          using var doc = JsonDocument.Parse(json);
+          var info = UpdateClient.ParseRelease(doc.RootElement, "2.3.0");
+          if (info is null) { Console.WriteLine("FEHLER: Pre-Release wurde nicht erkannt"); return 1; }
+          Console.WriteLine($"Pre-Release erkannt: {info.Version}, Asset {info.Asset.Name}, Prüfsumme {info.Digest}");
+
+          var folder = Path.Combine(Path.GetTempPath(), "wallura-update-dl");
+          var path = await client.DownloadAsync(info, folder);
+          var size = new FileInfo(path).Length;
+          var digestOk = await UpdateClient.IsDigestValidAsync(path, info.Digest);
+          Console.WriteLine($"Download: {Path.GetFileName(path)}, {size} Bytes, Prüfsumme stimmt: {digestOk}");
+          return 0;
+          '@
+          Set-Content -Path 'Program.cs' -Value $code -Encoding UTF8
+          dotnet run -c Release 2>&1 | Tee-Object -FilePath "$env:GITHUB_WORKSPACE\ui-test\updater.txt" | Add-Content "$env:GITHUB_WORKSPACE\ui-test\report.txt"
+          $exit = $LASTEXITCODE
+          Pop-Location
+          Pop-Location
+          "Updater-ExitCode: $exit" | Add-Content $report
+
+      # ---------------------------------------------------------------- 5
+      - name: Ergebnisse hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wallura-ui-test
+          path: ui-test/
+          if-no-files-found: warn
