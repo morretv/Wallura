@@ -291,52 +291,64 @@ jobs:
         run: |
           $report = 'ui-test/report.txt'
           $app = "$env:LOCALAPPDATA\Programs\Wallura"
+          $data = "$env:APPDATA\Wallura"
           $video = Join-Path $env:TEMP 'wallura-test.mp4'
-          $mpv = "$app\tools\mpv.exe"
+          $mpvExe = "$app\tools\mpv.exe"
           "`n== mpv-Diagnose ==" | Add-Content $report
-          "mpv vorhanden: $(Test-Path $mpv), $(if (Test-Path $mpv) { (Get-Item $mpv).Length })" | Add-Content $report
+          Get-Process Wallura -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
 
-          $out = & $mpv --no-config --frames=1 --vo=null --ao=null $video 2>&1
-          "Direktaufruf ohne Bildausgabe: ExitCode $LASTEXITCODE" | Add-Content $report
-          (($out | Select-Object -First 12) -join "`n") | Add-Content $report
-
-          $p = Start-Process $mpv -ArgumentList '--no-config','--loop-file=inf','--no-osc','--volume=0',$video -PassThru
-          Start-Sleep -Seconds 8
+          # 1) mpv allein: kann es in dieser Windows-Sitzung überhaupt ein Fenster öffnen?
+          $p = Start-Process $mpvExe -ArgumentList '--no-config','--loop-file=inf','--no-osc','--volume=0',$video -PassThru
+          Start-Sleep -Seconds 6
           $p.Refresh()
-          "Mit Fenster: beendet=$($p.HasExited) $(if ($p.HasExited) { 'ExitCode ' + $p.ExitCode }) Titel='$($p.MainWindowTitle)'" | Add-Content $report
+          "mpv allein: beendet=$($p.HasExited), Titel='$($p.MainWindowTitle)'" | Add-Content $report
           if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          Start-Sleep -Seconds 2
 
-          # App sichtbar starten: die Statuszeile nennt den mpv-Fehler im Klartext.
+          # 2) App minimiert starten und 30 Sekunden sekundengenau beobachten
+          $ap = Start-Process "$app\Wallura.exe" -ArgumentList '--minimized' -PassThru
+          $seen = 0
+          for ($i = 1; $i -le 30; $i++) {
+            Start-Sleep -Seconds 1
+            $m = @(Get-Process mpv -ErrorAction SilentlyContinue)
+            if ($m.Count -gt $seen) { "  mpv erschien nach $i s" | Add-Content $report }
+            if ($m.Count -lt $seen) { "  mpv verschwand nach $i s" | Add-Content $report }
+            $seen = $m.Count
+          }
+          "mpv am Ende: $seen" | Add-Content $report
+
+          "`nDateien in $data :" | Add-Content $report
+          Get-ChildItem $data -File | Select-Object Name, Length, LastWriteTime |
+            Format-Table | Out-String | Add-Content $report
+          foreach ($f in @('mpv_0.log', 'error.log')) {
+            if (Test-Path (Join-Path $data $f)) {
+              "-- $f --" | Add-Content $report
+              Get-Content (Join-Path $data $f) -Tail 20 | Add-Content $report
+            }
+          }
+
+          # 3) Statuszeile der App über UI Automation auslesen
           Get-Process Wallura -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep -Seconds 2
           $ap = Start-Process "$app\Wallura.exe" -PassThru
           Start-Sleep -Seconds 25
           $ap.Refresh()
-          "App: beendet=$($ap.HasExited), Titel='$($ap.MainWindowTitle)'" | Add-Content $report
-          $nowMpv = @(Get-CimInstance Win32_Process -Filter "Name = 'mpv.exe'" -ErrorAction SilentlyContinue)
-          "mpv-Prozesse jetzt: $($nowMpv.Count)" | Add-Content $report
-
-          Add-Type -AssemblyName System.Drawing
-          Add-Type @"
-          using System;
-          using System.Runtime.InteropServices;
-          public class WalluraDiag {
-            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
-            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
-          }
-          "@
+          "App sichtbar: beendet=$($ap.HasExited), Handle=$($ap.MainWindowHandle)" | Add-Content $report
+          $nowMpv = @(Get-Process mpv -ErrorAction SilentlyContinue)
+          "mpv jetzt: $($nowMpv.Count)" | Add-Content $report
           if ($ap.MainWindowHandle -ne 0) {
-            $r = New-Object WalluraDiag+RECT
-            [WalluraDiag]::GetWindowRect($ap.MainWindowHandle, [ref]$r) | Out-Null
-            $w = [Math]::Max(1, $r.Right - $r.Left); $h = [Math]::Max(1, $r.Bottom - $r.Top)
-            $bmp = New-Object System.Drawing.Bitmap $w, $h
-            $g = [System.Drawing.Graphics]::FromImage($bmp)
-            $hdc = $g.GetHdc()
-            [WalluraDiag]::PrintWindow($ap.MainWindowHandle, $hdc, 2) | Out-Null
-            $g.ReleaseHdc($hdc); $g.Dispose()
-            $bmp.Save((Join-Path $PWD 'ui-test/status.png'), [System.Drawing.Imaging.ImageFormat]::Png)
-            $bmp.Dispose()
+            Add-Type -AssemblyName UIAutomationClient
+            Add-Type -AssemblyName UIAutomationTypes
+            $root = [System.Windows.Automation.AutomationElement]::FromHandle($ap.MainWindowHandle)
+            $cond = New-Object System.Windows.Automation.PropertyCondition(
+              [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+              [System.Windows.Automation.ControlType]::Text)
+            $texts = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+            "-- Texte im Fenster --" | Add-Content $report
+            foreach ($t in $texts) {
+              if ($t.Current.Name) { "  " + $t.Current.Name | Add-Content $report }
+            }
           }
 
       # ---------------------------------------------------------------- 6
