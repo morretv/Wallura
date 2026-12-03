@@ -351,6 +351,32 @@ jobs:
             }
           }
 
+            # "Anwenden" drücken: dann läuft der mpv-Start direkt aus der Oberfläche.
+            $btnCond = New-Object System.Windows.Automation.PropertyCondition(
+              [System.Windows.Automation.AutomationElement]::NameProperty, 'Anwenden')
+            $btn = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $btnCond)
+            "Anwenden-Knopf gefunden: $($null -ne $btn)" | Add-Content $report
+            if ($btn) {
+              $invoke = $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+              $invoke.Invoke()
+              Start-Sleep -Seconds 12
+              $after = @(Get-Process mpv -ErrorAction SilentlyContinue)
+              "mpv nach Klick: $($after.Count)" | Add-Content $report
+              $texts2 = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+              "-- Texte nach dem Klick --" | Add-Content $report
+              foreach ($t2 in $texts2) {
+                if ($t2.Current.Name) { "  " + $t2.Current.Name | Add-Content $report }
+              }
+              Get-ChildItem $data -File | Select-Object Name, Length | Format-Table | Out-String | Add-Content $report
+              foreach ($f in @('mpv_0.log', 'error.log')) {
+                if (Test-Path (Join-Path $data $f)) {
+                  "-- $f --" | Add-Content $report
+                  Get-Content (Join-Path $data $f) -Tail 15 | Add-Content $report
+                }
+              }
+            }
+          }
+
       # ---------------------------------------------------------------- 6
       - name: Updater gegen das echte Release prüfen
         shell: pwsh
