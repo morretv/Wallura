@@ -152,6 +152,29 @@ jobs:
           Add-Type -AssemblyName System.Windows.Forms
           Add-Type @"
           using System;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          public class WalluraMon {
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+            [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+            public struct MONITORINFOEX {
+              public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags;
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string szDevice;
+            }
+            public delegate bool Proc(IntPtr h, IntPtr dc, IntPtr r, IntPtr d);
+            [DllImport("user32.dll")] public static extern bool EnumDisplayMonitors(IntPtr h, IntPtr c, Proc p, IntPtr d);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool GetMonitorInfo(IntPtr h, ref MONITORINFOEX i);
+            public static int Count() {
+              int n = 0;
+              EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (h, dc, r, d) => { n++; return true; }, IntPtr.Zero);
+              return n;
+            }
+          }
+          "@
+          "Monitore laut Win32: $([WalluraMon]::Count())" | Add-Content $report
+          "Monitore laut .NET: $(@([System.Windows.Forms.Screen]::AllScreens).Count)" | Add-Content $report
+          Add-Type @"
+          using System;
           using System.Runtime.InteropServices;
           public class WalluraShot {
             [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
@@ -376,6 +399,9 @@ jobs:
                 if ($t2.Current.Name) { "  " + $t2.Current.Name | Add-Content $report }
               }
               Get-ChildItem $data -File | Select-Object Name, Length | Format-Table | Out-String | Add-Content $report
+              Copy-Item (Join-Path $data 'config.json') 'ui-test/config-nach-anwenden.json' -Force
+              "-- config.json nach Anwenden --" | Add-Content $report
+              Get-Content (Join-Path $data 'config.json') | Add-Content $report
               foreach ($f in @('mpv_0.log', 'error.log')) {
                 if (Test-Path (Join-Path $data $f)) {
                   "-- $f --" | Add-Content $report
