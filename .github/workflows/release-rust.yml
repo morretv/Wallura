@@ -106,7 +106,7 @@ jobs:
 
             - Bibliothek, Wiedergabe, Zeitpläne, Monitorwahl und Einstellungen wie in 2.3.0
             - Vorschaubilder in der Bibliothek werden wieder angezeigt
-            - **HTTPS repariert:** Admin-Anmeldung, Konten-Übersicht, Premium-Abgleich,
+            - **HTTPS repariert:** Admin-Anmeldung, Konten-Übersicht,
               Updater, Downloads und Werkzeuge laufen über einen gemeinsamen Client mit
               rustls und dem Windows-Zertifikatsspeicher (`docs/ADMIN-FEHLER.md`)
             - **Logo aus 2.3.0 überall und in jeder Größe** (EXE, Taskleiste, Alt-Tab,
@@ -117,6 +117,11 @@ jobs:
             - **Handy-Dashboard** als mobile Web-Seite (Uhr, Wiedergabe, Verknüpfungen,
               CPU/RAM), standardmäßig aus, Kopplung per QR-/Einmal-Code, ein Token je
               Gerät, gefährliche Aktionen nur freigegeben und bestätigt
+            - **Eigener Desktop mit Vorschau** – eigenes Bild oder Video als Hintergrund
+              mit tickender Uhr, Auswahl aus der Bibliothek oder als Datei,
+              „Desktop anwenden“ und „Als Wallpaper speichern“
+            - **Kein Premium mehr:** alle Funktionen sind für jedes Konto und im Gastmodus
+              frei; die App und der Konten-Server kennen keine Premium-Angaben mehr
             - Adminrechte vergibt ausschließlich der Server (`docs/ADMIN-FEHLER.md`)
             - `config.json` bleibt kompatibel, unbekannte Schlüssel gehen nicht verloren
             - Updater und Installer-Argumente unverändert (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`)
