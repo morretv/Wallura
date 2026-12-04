@@ -19,6 +19,9 @@ echo [3/5] dist\rust zusammenstellen ...
 if not exist "dist\rust" mkdir "dist\rust"
 copy /y "app\src-tauri\target\release\Wallura.exe" "dist\rust\Wallura.exe" >nul
 if errorlevel 1 goto fail
+rem WebView2-Loader: MSVC linkt ihn statisch, GNU (z. B. MSYS2) laedt ihn als DLL.
+copy /y "app\win64\WebView2Loader.dll" "dist\rust\WebView2Loader.dll" >nul
+if errorlevel 1 goto fail
 if exist "tools\" (
   if not exist "dist\rust\tools" mkdir "dist\rust\tools"
   copy /y "tools\*" "dist\rust\tools\" >nul

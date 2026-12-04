@@ -78,18 +78,29 @@ cacht es.
 - `cargo check --manifest-path app/src-tauri/Cargo.toml --target x86_64-pc-windows-gnu`:
   grün – die komplette Shell inklusive aller 34 `invoke`-Befehle typprüft.
 - `node --check app/ui/app.js`: Syntax in Ordnung.
+- **Release-Build für Windows**: `cargo build --release --target x86_64-pc-windows-gnu`
+  mit MinGW 16 (Cross-Toolchain auf Linux) → `Wallura.exe`, PE32+ GUI x86-64, 4,0 MB,
+  `.rsrc` mit Icon und Manifest, Oberfläche als Ressource eingebettet.
+- **Oberfläche gerendert** (Chromium, Fenster 1280×860, `app/ui` unverändert, nur
+  `invoke()` gegen Beispieldaten aus `Config::default()` getauscht): Bibliothek mit
+  8 Karten in 3 Spalten, Einstellungen mit 8 Abschnitten und 47 Zeilen, „Eigener
+  Desktop“ im Gastmodus, Anmelde- und Administrator-Dialog. Titel 28 px, kein
+  waagerechter Überlauf. Bilder: `docs/compare/vorschau-1280-*.png`.
+- **WebView2-Loader**: `webview2-com-sys` verlinkt ihn bei `target_env = "gnu"`
+  dynamisch (nur MSVC linkt statisch). `build_rust.bat` kopiert `app\win64\WebView2Loader.dll`
+  deshalb mit nach `dist\rust\`, der Installer nimmt sie über `dist\rust\*` mit.
 
-Der Windows-Check deckt **nur die Typen** ab. Er beweist nicht, dass die App unter
-Windows startet, das Tray-Symbol erscheint, mpv eingebettet wird oder die Oberfläche
-richtig aussieht.
+Der Windows-Build beweist, dass Linken, Ressourcen und Einbetten funktionieren. Er
+beweist nicht, dass die App unter Windows startet, das Tray-Symbol erscheint und mpv
+eingebettet wird – dafür fehlt in dieser Umgebung Windows selbst.
 
 ## Noch nicht geprüft (braucht einen echten Windows-PC)
 
 1. Start, Tray-Menü, Einzelinstanz, `--minimized`, Autostart-Eintrag.
 2. mpv pro Monitor, Einbetten in Progman/WorkerW, Pause bei Vollbild/Sperre/Akku,
    Absturz-Neustart, Screenshot.
-3. Oberfläche: Abstände, Farben, Schriften – Vergleich mit Screenshots von 2.3.0
-   (in `docs/reference/` liegen noch keine).
+3. Oberfläche in WebView2 selbst: Die HTML-Fassung ist bei 1280×860 gerendert und
+   geprüft, das Fenster unter Windows (WebView2, DPI-Skalierung) nicht.
 4. Anmeldung, Konten, Admin-Anmeldung gegen den echten Server, `tools/admin_selftest.ps1 -Full`.
 5. Update: Download, Prüfsumme, stiller Installer, Neustart.
 6. Installer: `build_rust.bat` → `installer\Wallura-Setup.exe`, Installation,
