@@ -111,6 +111,12 @@ jobs:
               rustls und dem Windows-Zertifikatsspeicher (`docs/ADMIN-FEHLER.md`)
             - **Logo aus 2.3.0 überall und in jeder Größe** (EXE, Taskleiste, Alt-Tab,
               Fenster, Infobereich, Installer, Verknüpfungen, Kopfbereich, Dialoge)
+            - **Schwebende Taskleiste aus 2.3.0** in drei Formen (Blase, Leiste, Kreis),
+              mit Programmsymbolen, Mini-Player und Status-Symbolen; ersetzt auf Wunsch
+              die Windows-Taskleiste und stellt sie beim Beenden wieder her
+            - **Handy-Dashboard** als mobile Web-Seite (Uhr, Wiedergabe, Verknüpfungen,
+              CPU/RAM), standardmäßig aus, Kopplung per QR-/Einmal-Code, ein Token je
+              Gerät, gefährliche Aktionen nur freigegeben und bestätigt
             - Adminrechte vergibt ausschließlich der Server (`docs/ADMIN-FEHLER.md`)
             - `config.json` bleibt kompatibel, unbekannte Schlüssel gehen nicht verloren
             - Updater und Installer-Argumente unverändert (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`)
