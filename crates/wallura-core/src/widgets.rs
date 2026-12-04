@@ -578,8 +578,8 @@ pub fn build_events(
 
 /// Sollen die Widgets überhaupt gezeichnet werden? (wallura_widgets.py:397-403)
 ///
-/// In 2.3.0 hängt das zusätzlich an Premium (`NEW_FEATURES_PREMIUM = False`,
-/// also für alle frei) und an einem laufenden mpv.
+/// In 2.3.0 hing das zusätzlich an einem Feature-Schalter (für alle frei) und an
+/// einem laufenden mpv.
 pub fn wanted(widgets: &WidgetsCfg) -> bool {
     widgets.music || widgets.battery || widgets.ping
 }

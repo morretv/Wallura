@@ -20,7 +20,7 @@
 //! und Proxy-Zertifikate), unter Linux der System-Speicher. Ein Abschalten der
 //! Prüfung gibt es nicht.
 //!
-//! Alle Aufrufer (Admin-Anmeldung, Konten, Premium-Abgleich, Updater, Downloads,
+//! Alle Aufrufer (Admin-Anmeldung, Konten, Updater, Downloads,
 //! Werkzeuge, Link-Metadaten, Vorschaubilder) holen ihren Client hier.
 
 use std::path::Path;

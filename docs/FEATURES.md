@@ -10,7 +10,7 @@ Detaildateien:
 | [inventory/01-einstellungen.md](inventory/01-einstellungen.md) | alle Config-Schlüssel, Standardwerte, Einstellungsseite, Migrationen |
 | [inventory/02-bibliothek.md](inventory/02-bibliothek.md) | Bibliothek, Suche, Sortierung, Vorschau, Link, Download |
 | [inventory/03-wallpaper.md](inventory/03-wallpaper.md) | Monitore, Einbetten, mpv, Pausieren, Tools, Autostart, Tray |
-| [inventory/04-konten.md](inventory/04-konten.md) | lokale Konten, Premium, Admin-Oberfläche, Serveraufrufe |
+| [inventory/04-konten.md](inventory/04-konten.md) | lokale Konten, Rollen, Admin-Oberfläche, Serveraufrufe |
 | [inventory/05-update-build.md](inventory/05-update-build.md) | Updater, Installer, Build, Release-Workflow |
 | [inventory/06-desktop-extras.md](inventory/06-desktop-extras.md) | Taskleiste, Notch, Widgets, Medien, Ping, Glas, Hotkeys |
 
@@ -30,7 +30,7 @@ oder Prüfung) belegt · ✖ = mit Begründung gestrichen.
 | 0.2 | Gleiches Aussehen wie 2.3.0 (Abnahme über `docs/compare/`) | ◐ |
 | 0.3 | Gleiches Verhalten (Texte, Zeiten, Reihenfolge, Standardwerte) | ◐ |
 | 0.4 | Alle sichtbaren Texte Deutsch | ☑ |
-| 0.5 | Nur `MorreTv` meldet sich als Administrator an; er kann Premium oder Admin vergeben, Entscheidung auf dem Server | ☑ |
+| 0.5 | Nur `MorreTv` meldet sich als Administrator an; er kann Admin vergeben, Entscheidung auf dem Server | ☑ |
 | 0.6 | Update von 2.x ohne Deinstallation, Daten bleiben | ◐ |
 | 0.7 | **Nicht** Teil dieses Auftrags: Panel, Notch, Widgets, Handy-Dashboard (siehe Abschnitt G) | ☑ |
 
@@ -101,7 +101,7 @@ oder Prüfung) belegt · ✖ = mit Begründung gestrichen.
 | C17 | Stummschaltung/kein Ton (mpv) wie 2.3.0 | ◐ |
 | C18 | Player-Leiste (sichtbare Steuerung) wie 2.3.0 | ◐ |
 | C19 | Wallpaper-Zuordnung pro Monitor, gespeichert in `assign` | ◐ |
-| C20 | Premium-Desktop (`DESK_ID`) nur für Premium/Admin | ◐ |
+| C20 | Eigener Desktop (`DESK_ID`) für alle – ohne Premium (seit 4.2.2) | ◐ |
 
 ## D. Einstellungen und Config
 
@@ -122,7 +122,7 @@ oder Prüfung) belegt · ✖ = mit Begründung gestrichen.
 | D13 | Abschnitt „Info“ (Version, Lizenz, Tastenkürzel, Danksagung) | ◐ |
 | D14 | Erweiterte Seiten (Eigener Desktop, Leiste, Notch, Widgets) – nur wenn Abschnitt G gebaut wird | ◐ |
 
-## E. Konten, Premium und Administration
+## E. Konten und Administration
 
 | Nr. | Funktion | Status |
 | --- | --- | --- |
@@ -134,13 +134,13 @@ oder Prüfung) belegt · ✖ = mit Begründung gestrichen.
 | E6 | Lokale Rolle ist immer `user`; `admin` kommt nie aus einer Datei | ☑ |
 | E7 | Migration: alte Admin-Rollen und `cloud_token` entfernen, einmaliger Hinweis | ☑ |
 | E8 | Anmeldedialoge und Fehlertexte wörtlich wie 2.3.0 | ☑ |
-| E9 | Premium-Zustand vom Server (`/api/status`), beim Start und alle 3 Minuten | ☑ |
+| E9 | ~~Premium-Zustand vom Server (`/api/status`)~~ entfällt in 4.2.2 – es gibt kein Premium mehr | — |
 | E10 | Sperre: Hinweis anzeigen und Sitzung beenden | ☑ |
 | E11 | Admin-Anmeldung `POST /api/admin/login`, Token 30 Tage | ☑ |
 | E12 | Token mit DPAPI verschlüsselt, nie im Klartext | ☑ |
 | E13 | Abmelden löscht das Token lokal und widerruft es auf dem Server | ☑ |
 | E14 | Konten-Übersicht nur nach Server-Bestätigung (der Fehler aus `ADMIN-FEHLER.md` ist behoben) | ◐ |
-| E15 | Aktionen: Premium setzen/entziehen, Admin vergeben/entziehen, sperren/entsperren, löschen, Passwort zurücksetzen, Gerät entfernen, alle Tokens widerrufen, eigenes Admin-Passwort ändern | ◐ |
+| E15 | Aktionen: Admin vergeben/entziehen, sperren/entsperren, löschen, Passwort zurücksetzen, eigenes Admin-Passwort ändern | ◐ |
 | E16 | Jede Aktion mit Bestätigungsdialog (Texte aus `04`, Abschnitt 5) | ◐ |
 | E17 | Fehler sichtbar und verständlich, zusätzlich in `error.log` | ◐ |
 | E18 | Authentifizierte Anfragen nur mit Zertifikatsprüfung (rustls) | ☑ |
@@ -217,6 +217,15 @@ der eigene Desktop (G9) in 4.2.1; Notch-Oberfläche, Widget-Overlay und Glas-Mat
    gebaut (Vorgabe des Auftrags). Liste: `docs/reference/README.md`.
 
 ---
+
+## Stand 4.2.2 – kein Premium mehr
+
+Premium ist als Konzept entfernt: keine Premium-Abzeichen, keine Schranken,
+keine Premium-Knöpfe in der Benutzer- und Kontenübersicht, kein
+`is_premium`/`premium` in der App. Der eigene Desktop ist für alle frei –
+auch ohne Anmeldung. Lokale `accounts.json`-Einträge mit `premium` werden beim
+Laden ausgedünnt. Der Konten-Server führt das alte Feld weiter, die App liest
+und zeigt es nicht mehr.
 
 ## Stand 4.2.1 – Eigener Desktop
 

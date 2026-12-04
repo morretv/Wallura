@@ -34,7 +34,7 @@ html, body {
 button, input, select { font-family: inherit; }
 
 /* Ziffern gleich breit, damit Uhrzeiten, Prozente und Zähler nicht zappeln. */
-.version, .pill, .badge-premium, .badge-locked,
+.version, .pill, .badge-role, .badge-locked,
 .player .volume span, input[type="number"] {
   font-variant-numeric: tabular-nums;
 }
@@ -96,7 +96,6 @@ button, input, select { font-family: inherit; }
 .userstate { font-size: var(--font-size-caption); font-weight: 700; color: var(--muted); letter-spacing: .06em; }
 .username { font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .userrole { font-size: var(--font-size-small); color: var(--muted); }
-.userrole.premium { color: var(--accent); }
 .usercard .btn { width: 100%; height: 30px; font-size: var(--font-size-body); margin-top: 8px; }
 
 .sidebar-foot { margin-top: auto; padding: 12px 12px 0; text-align: center; }
@@ -290,7 +289,7 @@ h1 { font-size: var(--font-size-page); font-weight: 700; margin: 0; }
 .list-row .name { font-size: var(--font-size-base); font-weight: 700; }
 .list-row .meta { font-size: var(--font-size-small); color: var(--muted); }
 .list-row .grow { flex: 1; }
-.badge-premium {
+.badge-role {
   font-size: var(--font-size-caption); font-weight: 700; color: var(--on-accent);
   background: var(--accent); border-radius: 6px; padding: 2px 6px;
 }
@@ -301,7 +300,6 @@ h1 { font-size: var(--font-size-page); font-weight: 700; margin: 0; }
 .cloud-status { font-size: var(--font-size-small); color: var(--muted); padding: 4px 2px; }
 
 /* ------------------------------------------------------------------ Eigener Desktop */
-.badge-title { font-size: var(--font-size-caption); font-weight: 700; color: var(--on-accent); background: var(--accent); border-radius: 7px; padding: 3px 8px; margin-left: 10px; vertical-align: middle; }
 .theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; padding: 4px 2px 8px; }
 .theme-card {
   height: 86px; border-radius: 12px; border: 1px solid var(--border);

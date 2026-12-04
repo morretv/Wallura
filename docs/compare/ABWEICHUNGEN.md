@@ -172,3 +172,20 @@ In dieser Umgebung nicht prüfbar: Windows-Lauf, mpv-Overlay auf dem Desktop,
 Datei-Dialog und die WebView-Leinwand. `cargo test -p wallura-core` deckt die
 Lua-Konfiguration, die Skriptpfade je Auflösung, `--script`/`--osd-level` und
 die Farb-/Positionszuordnung ab (111 Tests).
+
+## Stand 4.2.2 – kein Premium
+
+Premium ist als Konzept entfernt (Auftrag: „es soll kein Premium mehr geben“):
+
+- Keine Premium-Abzeichen, keine Premium-Schranken und keine Premium-Knöpfe
+  mehr in der Oberfläche (Benutzerliste, Konten-Übersicht, Kopfzeile).
+- Der eigene Desktop ist für alle frei – auch ohne Anmeldung. Die Schranke
+  `desk_allowed` und das `is_premium` im App-Zustand sind gelöscht.
+- `accounts.json`: Das Feld `premium` wird beim Laden ausgedünnt und nicht mehr
+  geschrieben. Alte Server-Antworten mit `premium` werden ignoriert.
+- `AdminClient::set_premium` und der Admin-Befehl `premium` sind entfernt; die
+  Adminrolle bleibt (sie steuert nur noch die Benutzerverwaltung).
+- Der Konten-Server führt das Feld `premium` und den Endpunkt
+  `/api/admin/premium` weiter, damit alte Clients nichts kaputt machen. Die
+  App ruft ihn nicht mehr auf; wer den Server ebenfalls bereinigen will, braucht
+  dafür einen eigenen Deploy.

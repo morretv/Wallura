@@ -36,7 +36,7 @@
   --font-family: "Segoe UI", "Segoe UI Variable Text", sans-serif;
   /* ui_font(size, weight) in wallura.py:324-325 – Größen und Gewichte wie dort:
      9, 11, 12, 13, 19, 20 px; Gewicht "normal" oder "bold". Keine anderen Werte. */
-  --font-size-caption: 9px;   /* Abzeichen wie „PREMIUM“ */
+  --font-size-caption: 9px;   /* Abzeichen wie „ADMIN“ */
   --font-size-small: 11px;    /* Beschreibungen, Meta-Zeilen, Fehlertexte */
   --font-size-body: 12px;     /* Knöpfe in Karten, Dialogzeilen */
   --font-size-base: 13px;     /* Standardtext, Knöpfe, Eingaben */

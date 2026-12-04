@@ -133,8 +133,6 @@ pub struct User {
     #[serde(default = "user_role")]
     pub role: String,
     #[serde(default)]
-    pub premium: bool,
-    #[serde(default)]
     pub created: i64,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -216,6 +214,8 @@ impl Accounts {
             }
             // Rollen aus der Datei werden ausdrücklich ignoriert.
             user.role = "user".into();
+            // „Premium“ gibt es nicht mehr – alte Einträge werden ausgedünnt.
+            user.extra.remove("premium");
             out.users.insert(key, user);
         }
         out
@@ -247,7 +247,6 @@ impl Accounts {
             name: name.trim().to_string(),
             pw: hash_password(password),
             role: "user".into(),
-            premium: false,
             created: crate::util::now_unix(),
             extra: Map::new(),
         };
@@ -268,16 +267,6 @@ impl Accounts {
 
     pub fn delete(&mut self, name: &str) -> bool {
         self.users.remove(&name.trim().to_lowercase()).is_some()
-    }
-
-    pub fn set_premium(&mut self, name: &str, premium: bool) -> bool {
-        match self.users.get_mut(&name.trim().to_lowercase()) {
-            Some(user) => {
-                user.premium = premium;
-                true
-            }
-            None => false,
-        }
     }
 
     /// Passwort ändern mit Prüfung des aktuellen Passworts.

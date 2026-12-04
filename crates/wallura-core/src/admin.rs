@@ -72,8 +72,6 @@ pub struct ServerAccount {
     #[serde(default)]
     pub last_seen: i64,
     #[serde(default)]
-    pub premium: bool,
-    #[serde(default)]
     pub locked: bool,
     /// `admin` oder `user` – der Server entscheidet.
     #[serde(default)]
@@ -86,8 +84,6 @@ pub struct AccountStatus {
     pub name: String,
     #[serde(default)]
     pub role: String,
-    #[serde(default)]
-    pub premium: bool,
     #[serde(default)]
     pub locked: bool,
 }
@@ -291,17 +287,7 @@ impl AdminClient {
         Ok(serde_json::from_value(data).unwrap_or_default())
     }
 
-    pub fn set_premium(&mut self, name: &str, on: bool) -> Result<Value, AdminError> {
-        self.request(
-            "/api/admin/premium",
-            Some(json!({"name": name, "premium": on})),
-            None,
-            true,
-            TIMEOUT_SECS,
-        )
-    }
-
-    /// Premium oder Admin vergeben. `MorreTv` selbst ist auf dem Server geschützt.
+    /// Admin vergeben. `MorreTv` selbst ist auf dem Server geschützt.
     pub fn set_role(&mut self, name: &str, admin: bool) -> Result<Value, AdminError> {
         self.request(
             "/api/admin/role",
@@ -557,14 +543,13 @@ mod tests {
     fn accounts_are_parsed() {
         let (url, handle) = serve(
             "HTTP/1.1 200 OK",
-            r#"{"accounts":[{"name":"Mauro","device":"PC","platform":"Windows","premium":true,"locked":false,"role":"admin"}]}"#,
+            r#"{"accounts":[{"name":"Mauro","device":"PC","platform":"Windows","locked":false,"role":"admin"}]}"#,
         );
         let mut client = AdminClient::new(&url);
         client.set_token("t".into());
         let accounts = client.accounts().expect("Liste");
         assert_eq!(accounts.len(), 1);
         assert_eq!(accounts[0].name, "Mauro");
-        assert!(accounts[0].premium);
         assert_eq!(accounts[0].role, "admin");
         handle.join().expect("Server");
     }
@@ -588,7 +573,7 @@ mod tests {
     fn status_query_encodes_name_and_sends_no_token() {
         let (url, handle) = serve(
             "HTTP/1.1 200 OK",
-            r#"{"name":"Max Muster","role":"user","premium":false,"locked":true}"#,
+            r#"{"name":"Max Muster","role":"user","locked":true}"#,
         );
         let client = AdminClient::new(&url);
         let status = client.status("Max Muster", "PC 1").expect("Status");

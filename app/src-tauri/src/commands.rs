@@ -853,29 +853,6 @@ pub async fn admin_action(
             emit(&app);
             Ok(())
         }
-        "local_premium" => {
-            let mut inner = lock(&app);
-            inner.accounts.set_premium(&name, value.unwrap_or(false));
-            inner.accounts.save(&inner.paths.accounts());
-            inner.set_status(if value.unwrap_or(false) {
-                format!("„{name}“ ist jetzt Premium.")
-            } else {
-                format!("„{name}“ ist jetzt kein Premium.")
-            });
-            if inner
-                .user
-                .as_ref()
-                .map(|u| u.name.eq_ignore_ascii_case(&name))
-                .unwrap_or(false)
-            {
-                if let Some(updated) = inner.accounts.users.get(&name.to_lowercase()).cloned() {
-                    inner.user = Some(updated);
-                }
-            }
-            drop(inner);
-            emit(&app);
-            Ok(())
-        }
         "local_password" => {
             let password = password.unwrap_or_default();
             let mut inner = lock(&app);
@@ -906,11 +883,10 @@ pub async fn admin_action(
             emit(&app);
             Ok(())
         }
-        "premium" | "role" | "lock" | "delete" => {
+        "role" | "lock" | "delete" => {
             let result = {
                 let mut inner = lock(&app);
                 match action.as_str() {
-                    "premium" => inner.admin.set_premium(&name, value.unwrap_or(false)),
                     "role" => inner.admin.set_role(&name, value.unwrap_or(false)),
                     "lock" => inner.admin.set_locked(&name, value.unwrap_or(false)),
                     _ => inner.admin.delete_account(&name),
@@ -947,13 +923,6 @@ fn finish_admin(
     match result {
         Ok(_) => {
             inner.set_status(match action {
-                "premium" => {
-                    if value.unwrap_or(false) {
-                        format!("„{name}“ ist jetzt Premium.")
-                    } else {
-                        format!("„{name}“ ist jetzt kein Premium.")
-                    }
-                }
                 "role" => {
                     if value.unwrap_or(false) {
                         format!("„{name}“ ist jetzt Administrator.")
@@ -1113,15 +1082,6 @@ pub fn install_update(app: AppHandle) -> Result<(), String> {
 
 // ------------------------------------------------------------------ Eigener Desktop
 
-/// Premium-Schranke wie `_require_premium` in 2.3.0 (Administratoren zählen mit).
-fn desk_allowed(inner: &crate::state::Inner) -> Result<(), String> {
-    if inner.is_premium() || inner.is_admin() {
-        Ok(())
-    } else {
-        Err("Der eigene Desktop ist nur mit Premium oder als Administrator verfügbar.".into())
-    }
-}
-
 /// Hintergrund des eigenen Desktops: eigene Datei/Link, sonst das eingebettete
 /// Motiv aus `desk_assets` (wallura.py:1538-1546).
 fn desk_source(inner: &crate::state::Inner) -> Option<String> {
@@ -1195,7 +1155,6 @@ pub async fn desk_background(app: AppHandle) -> Option<String> {
 #[tauri::command]
 pub fn desk_set_background(app: AppHandle, src: String) -> Result<(), String> {
     let mut inner = lock(&app);
-    desk_allowed(&inner)?;
     inner.cfg.desk.bg = src.trim().to_string();
     inner.save();
     let running = inner
@@ -1219,7 +1178,6 @@ pub fn desk_set_background(app: AppHandle, src: String) -> Result<(), String> {
 /// Datei-Dialog für den Hintergrund (wallura.py:4511-4521).
 #[tauri::command]
 pub async fn desk_pick_background(app: AppHandle) -> Result<(), String> {
-    desk_allowed(&lock(&app))?;
     let picked = app
         .dialog()
         .file()
@@ -1246,7 +1204,6 @@ pub fn desk_apply(app: AppHandle) -> Result<(), String> {
     let id = wallura_core::desk::DESK_ID.to_string();
     {
         let mut inner = lock(&app);
-        desk_allowed(&inner)?;
         let source = desk_source(&inner).ok_or_else(|| {
             "Kein Hintergrund gefunden – bitte ein Motiv oder eine Datei wählen.".to_string()
         })?;
@@ -1276,7 +1233,6 @@ pub fn desk_apply(app: AppHandle) -> Result<(), String> {
 /// in der Bibliothek ablegen (wallura.py:4722-4751).
 #[tauri::command]
 pub fn desk_export(app: AppHandle, png: String) -> Result<(), String> {
-    desk_allowed(&lock(&app))?;
     let bytes = wallura_core::util::decode_data_uri(&png)
         .ok_or_else(|| "Das Bild konnte nicht gelesen werden.".to_string())?;
     if !bytes.starts_with(b"\x89PNG") {

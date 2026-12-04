@@ -180,13 +180,6 @@ function errorText(error) {
   return error.message || String(error);
 }
 
-function isPremium() {
-  if (!state) return false;
-  if (typeof state.is_premium === "boolean") return state.is_premium;
-  if (state.account && state.account.premium) return true;
-  return !!state.is_admin;
-}
-
 // ------------------------------------------------------------------ Laden und Zeichnen
 
 async function refresh() {
@@ -224,10 +217,8 @@ function renderSidebar() {
     avatar.className = "avatar signed";
     stateLabel.textContent = "ANGEMELDET";
     nameLabel.textContent = name;
-    let text = roleLabel(account.role);
-    if (isPremium() && account.role !== "admin") text = "Premium";
-    roleNode.textContent = text;
-    roleNode.className = "userrole" + (isPremium() ? " premium" : "");
+    roleNode.textContent = roleLabel(account.role);
+    roleNode.className = "userrole";
     userBtn.textContent = "Abmelden";
     userBtn.onclick = () => invoke("logout").then(refresh).catch((e) => toast(errorText(e), true));
   } else {
@@ -716,11 +707,6 @@ function buildExtrasSection(root) {
   node = row(box, "New wallpaper", "Springt in die Bibliothek – dort Datei oder Link hinzufügen.");
   node.appendChild(button("Zur Bibliothek", "secondary", () => showPage("library"),
     { width: 150, height: 30 }));
-
-  if (!isPremium()) {
-    note(box, "Notch und Widgets sind Premium-Features (wie „Eigener Desktop“). " +
-      "Ein Administrator kann dein Konto unter Benutzer freischalten.");
-  }
 }
 
 /// Eigenes Handy-Dashboard (Punkt 5): Server standardmäßig aus, Kopplung per
@@ -876,12 +862,7 @@ function buildUsersSection(root) {
     if (user.role === "admin") meta.style.color = "var(--accent)";
     info.appendChild(meta);
     line.appendChild(info);
-    if (user.premium || user.role === "admin") line.appendChild(el("span", "badge-premium", "PREMIUM"));
-    const premiumBtn = button(user.premium ? "Premium" : "Kein Premium", "secondary",
-      () => invoke("admin_action", { action: "local_premium", name: user.name, value: !user.premium })
-        .then(refresh).catch((e) => toast(errorText(e), true)),
-      { height: 30 });
-    line.appendChild(premiumBtn);
+    if (user.role === "admin") line.appendChild(el("span", "badge-role", "ADMIN"));
     line.appendChild(button("Passwort", "secondary",
       () => showResetPassword(user.name, false), { height: 30 }));
     line.appendChild(button("Löschen", "danger",
@@ -898,7 +879,7 @@ function buildCloudSection(root) {
     "Alle Konten, die auf PCs mit Wallura angelegt wurden – " +
     "nur sichtbar, wenn der Server „" + ADMIN_NAME + "“ bestätigt hat.");
   const node = row(box, "Konten-Übersicht",
-    "Premium, Admin, Sperre, Passwort und Löschen wirken auf dem Server und damit auf allen Geräten.");
+    "Admin, Sperre, Passwort und Löschen wirken auf dem Server und damit auf allen Geräten.");
   node.appendChild(button("Aktualisieren", "secondary",
     () => invoke("admin_accounts").then(refresh).catch((e) => toast(errorText(e), true)),
     { width: 130, height: 32 }));
@@ -932,11 +913,7 @@ function buildCloudSection(root) {
     nameRow.appendChild(el("span", "name", account.name));
     if (account.role === "admin") {
       nameRow.appendChild(document.createTextNode(" "));
-      nameRow.appendChild(el("span", "badge-premium", "ADMIN"));
-    }
-    if (account.premium) {
-      nameRow.appendChild(document.createTextNode(" "));
-      nameRow.appendChild(el("span", "badge-premium", "PREMIUM"));
+      nameRow.appendChild(el("span", "badge-role", "ADMIN"));
     }
     if (account.locked) {
       nameRow.appendChild(document.createTextNode(" "));
@@ -950,15 +927,12 @@ function buildCloudSection(root) {
     info.appendChild(el("div", "meta",
       roleLabel(account.role) + "  ·  " + place + "  ·  zuletzt " + seen));
     line.appendChild(info);
-    line.appendChild(button(account.premium ? "Kein Premium" : "Premium", "secondary",
-      () => invoke("admin_action", { action: "premium", name: account.name, value: !account.premium })
-        .then(refresh).catch((e) => toast(errorText(e), true)), { height: 30 }));
     if (account.name.toLowerCase() !== ADMIN_NAME.toLowerCase()) {
       line.appendChild(button(account.role === "admin" ? "Kein Admin" : "Admin", "secondary",
         () => confirmDialog(account.role === "admin" ? "Adminrechte entziehen" : "Zum Administrator machen",
           account.role === "admin"
-            ? "„" + account.name + "“ ist danach wieder ein normales Konto – Premium bleibt unverändert."
-            : "„" + account.name + "“ zum Administrator machen? Der Account hat danach alle Premium-Funktionen.",
+            ? "„" + account.name + "“ ist danach wieder ein normales Konto."
+            : "„" + account.name + "“ zum Administrator machen? Der Account darf danach die Benutzer verwalten.",
           account.role === "admin" ? "Entziehen" : "Admin geben", false,
           () => invoke("admin_action", {
             action: "role", name: account.name, value: account.role !== "admin",
@@ -1264,29 +1238,11 @@ function renderDesk() {
   if (!state) return;
   const signature = JSON.stringify([state.config.desk, state.config.items, state.config.assign,
     state.config.widgets.clock_style, state.config.widgets.clock_24h,
-    state.account, state.is_admin, isPremium()]);
+    state.account, state.is_admin]);
   if (signature === deskSignature) return;
   deskSignature = signature;
   const root = document.getElementById("desk-body");
   root.replaceChildren();
-
-  if (!isPremium()) {
-    const box = section(root, "Nur mit Premium oder Admin",
-      "Premium-Features sind für Premium-Konten und Administratoren freigeschaltet.");
-    const message = state.account
-      ? "Das Konto „" + state.account.name + "“ ist kein Premium-Konto. Ein Administrator " +
-        "kann es unter Einstellungen → Benutzer mit einem Klick freischalten."
-      : "Du bist nicht angemeldet. Melde dich an – ein Administrator kann dein Konto " +
-        "anschließend auf Premium stellen.";
-    const text = el("p", "section-note", message);
-    box.appendChild(text);
-    if (!state.account) {
-      const actions = el("div", "row");
-      actions.appendChild(button("Anmelden", "primary", showLogin, { width: 150, height: 38 }));
-      box.appendChild(actions);
-    }
-    return;
-  }
 
   const desk = state.config.desk;
   const bg = section(root, "Hintergrund", "Mitgelieferte Motive oder eine eigene Bild-/Videodatei.");

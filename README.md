@@ -149,13 +149,12 @@ Nur mit gültigem Admin-Token:
 
 - **Konten auf allen PCs** – Liste aller gemeldeten Konten mit PC-Name, Plattform, Version und
   „zuletzt gesehen“
-- **Premium** setzen und entziehen, Konto **sperren**, **entsperren** oder **löschen**
+- Konto **sperren**, **entsperren** oder **löschen**
 - **Passwort** eines Kontos zurücksetzen
 - **alle Tokens widerrufen** und das **eigene Admin-Passwort ändern**
 
-Einen Endpunkt, der einem anderen Konto die Admin-Rolle gibt, gibt es nicht. Premium und Sperre
-liegen auf dem Server: Die App holt den Stand beim Start und danach regelmäßig und merkt ihn sich
-nur zwischen, damit Änderungen auf allen PCs zeitnah ankommen.
+Adminrolle und Sperre liegen auf dem Server: Änderungen wirken auf allen PCs, auf denen das Konto
+angemeldet ist. Premium gibt es seit 4.2.2 nicht mehr – alle Funktionen sind für jedes Konto frei.
 
 Das Admin-Token liegt unter Windows per DPAPI (`CryptProtectData`) verschlüsselt in der Config,
 nicht im Klartext. **Abmelden** in der Konten-Übersicht löscht es lokal und widerruft es auf dem
@@ -183,7 +182,7 @@ und zeigt Admin-Funktionen nur nach einer gültigen Anmeldung als MorreTv. Ein E
 - Admin-Anmeldung ausschließlich für MorreTv, mit konstanten Zeitvergleichen und ohne Hinweis
   darauf, ob ein Name existiert (ohne gültiges Token: `401`)
 - reservierte Namen in normalisierter Form (siehe oben)
-- Premium und Sperre – der Client kann sie nur anzeigen, nicht selbst setzen
+- Sperre – der Client kann sie nur anzeigen, nicht selbst setzen
 - Token-Widerruf, Ablauf nach 30 Tagen und Rate-Limit pro IP und pro Konto mit Sperre nach
   mehreren Fehlversuchen
 - HTTPS-Pflicht; Passwörter und Tokens erscheinen nicht in Logs
@@ -192,8 +191,8 @@ und zeigt Admin-Funktionen nur nach einer gültigen Anmeldung als MorreTv. Ein E
 **Die ehrliche Grenze:** Wallura ist Open Source, und der Python-Client läuft auf fremden PCs. Wer
 seinen eigenen Rechner kontrolliert, kann den Client verändern und sich dort Admin-Oberflächen
 anzeigen lassen – das lässt sich technisch nicht verhindern. Geschützt sind die Serverdaten und die
-Konten-Übersicht: Ohne gültiges Token gibt es keine Kontodaten, keine Änderungen an Premium oder
-Sperre und keinen Zugriff auf die Übersicht. Ein manipulierter Client kann also Abläufe vortäuschen,
+Konten-Übersicht: Ohne gültiges Token gibt es keine Kontodaten, keine Änderungen an Sperre oder
+Rolle und keinen Zugriff auf die Übersicht. Ein manipulierter Client kann also Abläufe vortäuschen,
 aber nichts am Server bewirken.
 
 Klartext-Passwörter und der Admin-Hash stehen weder im Repo noch in der App; der Hash existiert nur

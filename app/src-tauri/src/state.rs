@@ -150,13 +150,6 @@ impl Inner {
         self.cfg.save(&self.paths.config());
     }
 
-    pub fn is_premium(&self) -> bool {
-        self.user
-            .as_ref()
-            .map(|u| u.premium)
-            .unwrap_or(false)
-    }
-
     /// Adminfunktionen hängen nur am Server-Token (Fix aus docs/ADMIN-FEHLER.md).
     pub fn is_admin(&self) -> bool {
         self.admin.has_token()
@@ -202,7 +195,6 @@ impl Inner {
             .map(|user| {
                 json!({
                     "name": user.name,
-                    "premium": user.premium,
                     "role": user.role,
                     "is_me": self.user.as_ref().map(|me| me.name.eq_ignore_ascii_case(&user.name)).unwrap_or(false),
                 })
@@ -216,9 +208,8 @@ impl Inner {
                 "width": m.rect.width, "height": m.rect.height, "primary": m.primary,
             })).collect::<Vec<_>>(),
             "account": self.user.as_ref().map(|user| json!({
-                "name": user.name, "role": user.role, "premium": user.premium,
+                "name": user.name, "role": user.role,
             })),
-            "is_premium": self.is_premium(),
             "is_admin": self.is_admin(),
             "admin_accounts": self.admin_accounts,
             "admin_notice": self.admin_notice,
