@@ -627,6 +627,7 @@ pub fn quit_app(app: AppHandle) -> Result<(), String> {
     // Windows-Taskleiste zurückholen und den Dashboard-Server sauber beenden,
     // bevor der Prozess geht (2.3.0: `_bar_off` + `_taskbar_restore`).
     crate::bar::shutdown(&app);
+    crate::dashboard::shutdown();
     lock(&app).send(WallpaperCmd::Quit);
     std::thread::sleep(Duration::from_millis(200));
     app.exit(0);

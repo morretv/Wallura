@@ -23,7 +23,7 @@ pub mod widgets;
 
 /// Höchste Version, die dieses Programm als „sich selbst“ meldet.
 pub const APP_NAME: &str = "Wallura";
-pub const APP_VERSION: &str = "4.1.0";
+pub const APP_VERSION: &str = "4.2.0";
 pub const CLOUD_URL: &str = "https://wallura-konten-1jomkz.freebuff.site";
 pub const GITHUB_REPO: &str = "MorreTv/Wallura";
 pub const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Wallura";

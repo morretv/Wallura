@@ -4,6 +4,7 @@
 
 mod bar;
 mod commands;
+mod dashboard;
 mod icons;
 mod media;
 mod state;
@@ -43,9 +44,11 @@ fn main() {
         .setup(move |app| {
             wallpaper::start(app.handle().clone());
             build_tray(app.handle())?;
-            // Schwebende Taskleiste (Punkt 4): standardmäßig aus, richtet
-            // sich nach den Einstellungen aus 2.3.0.
+            // Schwebende Taskleiste (Punkt 4) und Handy-Dashboard (Punkt 5);
+            // beide sind standardmäßig aus und richten sich nach den
+            // Einstellungen aus 2.3.0.
             bar::init(app.handle());
+            dashboard::init(app.handle());
             // Symbol in der Größe, die die aktuelle Skalierung braucht.
             icons::refresh(app.handle());
             if !minimized {
@@ -97,6 +100,14 @@ fn main() {
             bar::bar_icon,
             bar::bar_action,
             bar::bar_drag,
+            dashboard::dash_state,
+            dashboard::dash_start,
+            dashboard::dash_stop,
+            dashboard::dash_pair_code,
+            dashboard::dash_revoke,
+            dashboard::dash_allow,
+            dashboard::dash_set_apps,
+            dashboard::dash_firewall,
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {

@@ -174,20 +174,20 @@ oder Prüfung) belegt · ✖ = mit Begründung gestrichen.
 
 Der ursprüngliche Port hatte diese Bereiche ausgelassen. Der Korrekturauftrag
 verlangt sie ausdrücklich (Punkt 4 und 5), deshalb sind sie hier wieder aktiven
-Punkten zugeordnet. Die Leiste (G1) und das Handy-Dashboard (G8) folgen mit 4.2.0;
+Punkten zugeordnet. Die Leiste (G1) und das Handy-Dashboard (G8) sind in 4.2.0 gebaut;
 Notch-Oberfläche, Widget-Overlay, Desk-Anzeige und Glas-Material fehlen noch
 (Details: `docs/compare/ABWEICHUNGEN.md`).
 
 | Nr. | Funktion | Status |
 | --- | --- | --- |
-| G1 | Schwebende Taskleiste (drei Formen, Seitenleiste, Ziehen, Windows-Taskleiste ersetzen) | ☐ |
+| G1 | Schwebende Taskleiste (drei Formen, Seitenleiste, Ziehen, Windows-Taskleiste ersetzen) | ◐ |
 | G2 | Notch/Island am oberen Rand (Pille und Panel, vier Reiter, Schnellzugriffe) | ☐ |
 | G3 | Widgets als mpv-ASS-Overlay (Musik, Akku, Ping, Uhr) | ☐ |
 | G4 | Medienanzeige über SMTC (Titel, Interpret, Cover, Play/Pause) | ◐ |
 | G5 | Ping-/Netzanzeige | ☐ |
 | G6 | Gerendertes Glas-Material für Leiste/Notch/Widgets | ☐ |
 | G7 | Tastenkürzel der App (Leertaste, N, R, F – siehe `06`, Abschnitt 7) | ☐ |
-| G8 | Handy-Dashboard/Android-App | ☐ |
+| G8 | Handy-Dashboard/Android-App | ◐ |
 
 ## H. Dokumentation, Sicherheit, Abnahme
 
@@ -217,19 +217,19 @@ Notch-Oberfläche, Widget-Overlay, Desk-Anzeige und Glas-Material fehlen noch
 
 ---
 
-## Stand 4.1.0 – Belege
+## Stand 4.2.0 – Belege
 
-- **☑-Zeilen** sind durch `cargo test --workspace` (in 4.1.0: 71 Tests im Kern)
+- **☑-Zeilen** sind durch `cargo test --workspace` (125 Tests)
   oder eine direkt benannte Prüfung gedeckt: Einstellungen und Migrationen
   (D1–D5), Konten und Admin-Client (E1–E13, E18, E19), Update-Logik (F1–F9),
-  HTTPS-Selbsttest (echte Anfragen an Konten-Server und GitHub).
+  HTTPS-Selbsttest (echte Anfragen an Konten-Server und GitHub), Dashboard
+  (Kopplung, Token, Freigaben, Grenzen).
 - **◐-Zeilen** sind implementiert und für Windows übersetzt
   (`cargo check --target x86_64-pc-windows-gnu`), aber in dieser Umgebung nicht
   ausführbar: kein Windows, kein WebView2, kein mpv, kein Handy.
-- **☐-Zeilen** sind offen: Leiste (G1), Notch-Oberfläche (G2), Widget-Overlay
-  (G3), Handy-Dashboard (G8), Ping-Anzeige (G5), Glas-Material (G6),
-  Tastenkürzel (G7), Referenzbilder und Messwerte (H1, H4, H5, H8), echter
-  Admin-Test gegen den Server mit Passwort (E20) und der Update-Test von einer
-  älteren Version (F17, F18). Leiste und Dashboard folgen mit 4.2.0.
+- **☐-Zeilen** sind offen: Notch-Oberfläche (G2), Widget-Overlay (G3),
+  Ping-Anzeige (G5), Glas-Material (G6), Tastenkürzel (G7), Referenzbilder und
+  Messwerte (H1, H4, H5, H8), echter Admin-Test gegen den Server mit Passwort
+  (E20) und der Update-Test von einer älteren Version (F17, F18).
 - Die Zeile 0.7 („Panel, Notch, Widgets, Handy-Dashboard nicht Teil des
   Auftrags“) ist durch den Korrekturauftrag aufgehoben und deshalb abgehakt.

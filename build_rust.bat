@@ -43,7 +43,7 @@ exit /b 1
 echo [5/5] Installer erstellen ...
 set "APPVER="
 for /f "tokens=3" %%v in ('findstr /b "version = " app\src-tauri\Cargo.toml') do set "APPVER=%%~v"
-if not defined APPVER set "APPVER=4.1.0"
+if not defined APPVER set "APPVER=4.2.0"
 echo Version: %APPVER%
 "%ISCC%" /DAppVer=%APPVER% Wallura-Rust.iss
 if errorlevel 1 goto fail
