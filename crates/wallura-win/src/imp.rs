@@ -674,5 +674,362 @@ pub fn log_tail(path: &std::path::Path) -> String {
     lines[lines.len().saturating_sub(3)..].join(" ")
 }
 
+// ------------------------------------------------------------ Taskleiste (Punkt 4)
+//
+// Vorlage: wallura.py:939-1061 (`_APPBARDATA`, `taskbar_state`, `taskbar_set`,
+// `hicon_to_image`, `dock_windows`) und wallura_glass.py:127 (`no_activate`).
+
+const ABM_GETSTATE: u32 = 0x0000_0004;
+const ABM_SETSTATE: u32 = 0x0000_000A;
+/// `ABS_AUTOHIDE` – Windows-Leiste blendet sich aus.
+pub const ABS_AUTOHIDE: i32 = 0x1;
+/// `ABS_ALWAYSONTOP` – Windows-Leiste bleibt immer vorne.
+pub const ABS_ALWAYSONTOP: i32 = 0x2;
+
+fn appbar() -> windows::Win32::UI::Shell::APPBARDATA {
+    windows::Win32::UI::Shell::APPBARDATA {
+        cbSize: std::mem::size_of::<windows::Win32::UI::Shell::APPBARDATA>() as u32,
+        ..Default::default()
+    }
+}
+
+/// `taskbar_state` (wallura.py:950-958).
+pub fn taskbar_state() -> Option<i32> {
+    let mut data = appbar();
+    let value = unsafe { windows::Win32::UI::Shell::SHAppBarMessage(ABM_GETSTATE, &mut data) };
+    // 0 bedeutet „kein Zustand gelesen“; dann setzt der Aufrufer den Rückfall.
+    if value == 0 {
+        None
+    } else {
+        Some(value as i32)
+    }
+}
+
+/// `taskbar_set` (wallura.py:960-970): `ABS_AUTOHIDE|ABS_ALWAYSONTOP` blendet aus.
+pub fn taskbar_set(bits: i32) -> bool {
+    let mut data = appbar();
+    data.lParam = LPARAM(bits as isize);
+    unsafe {
+        windows::Win32::UI::Shell::SHAppBarMessage(ABM_SETSTATE, &mut data);
+    }
+    true
+}
+
+/// `glass.no_activate` (wallura_glass.py:127-150): kein Fokusklau, kein Eintrag
+/// in Alt-Tab oder in der Windows-Taskleiste.
+pub fn no_activate(hwnd_raw: isize) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, GWL_EXSTYLE, HWND_TOP, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE,
+    };
+    let window = as_hwnd(hwnd_raw);
+    unsafe {
+        let mut ex = GetWindowLongPtrW(window, GWL_EXSTYLE);
+        ex = (ex | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize)
+            & !(WS_EX_APPWINDOW.0 as isize);
+        SetWindowLongPtrW(window, GWL_EXSTYLE, ex);
+        let _ = SetWindowPos(
+            window,
+            HWND_TOP,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+    }
+}
+
+/// Wie `no_activate`, aber über den Fenstertitel – die Tauri-Fenster werden
+/// damit ohne Zugriff auf ihr Handle eingerichtet.
+pub fn no_activate_title(title: &str) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+    let wanted = wide(title);
+    match unsafe { FindWindowW(PCWSTR::null(), PCWSTR(wanted.as_ptr())) } {
+        Ok(window) if !window.0.is_null() => {
+            no_activate(window.0 as isize);
+            true
+        }
+        _ => false,
+    }
+}
+
+fn window_text(window: HWND) -> String {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
+    let mut buf = [0u16; 512];
+    let len = unsafe { GetWindowTextW(window, &mut buf) };
+    if len <= 0 {
+        String::new()
+    } else {
+        String::from_utf16_lossy(&buf[..len as usize])
+    }
+}
+
+struct DockSearch {
+    limit: usize,
+    own: u32,
+    seen: Vec<u32>,
+    found: Vec<crate::DockApp>,
+}
+
+unsafe extern "system" fn dock_proc(window: HWND, data: LPARAM) -> BOOL {
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindow, GWL_EXSTYLE, GW_OWNER};
+    let search = &mut *(data.0 as *mut DockSearch);
+    if search.found.len() >= search.limit {
+        return BOOL(0);
+    }
+    if !IsWindowVisible(window).as_bool() {
+        return BOOL(1);
+    }
+    let title = window_text(window);
+    if title.is_empty() || skip_class(window) {
+        return BOOL(1);
+    }
+    // Fenster mit Besitzer (Dialoge) gehören zum Hauptfenster.
+    if !GetWindow(window, GW_OWNER).unwrap_or_else(|_| null_hwnd()).0.is_null() {
+        return BOOL(1);
+    }
+    let ex = GetWindowLongPtrW(window, GWL_EXSTYLE);
+    if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) as isize != 0 {
+        return BOOL(1);
+    }
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(window, Some(&mut pid));
+    if pid == 0 || pid == search.own || search.seen.contains(&pid) {
+        return BOOL(1);
+    }
+    search.seen.push(pid);
+    search.found.push(crate::DockApp {
+        hwnd: window.0 as isize,
+        pid,
+        title,
+    });
+    BOOL(1)
+}
+
+/// `dock_windows` (wallura.py:1029-1061): ein Eintrag pro Programm, höchstens
+/// `limit` (2.3.0: 8).
+pub fn dock_apps(limit: usize) -> Vec<crate::DockApp> {
+    let mut search = DockSearch {
+        limit,
+        own: std::process::id(),
+        seen: Vec::new(),
+        found: Vec::new(),
+    };
+    unsafe {
+        let _ = EnumWindows(
+            Some(dock_proc),
+            LPARAM(&mut search as *mut DockSearch as isize),
+        );
+    }
+    search.found
+}
+
+/// Symbol eines Fensters als RGBA (BGRA aus Windows gedreht).
+///
+/// Vorlage `hicon_to_image` (wallura.py:972-1010): 2.3.0 zeichnet das Symbol mit
+/// `DrawIconEx` in ein 32-Bit-Bild; hier liest `GetDIBits` dieselben Pixel aus
+/// der Bitmap des Symbols. Die Größe kommt von Windows (meist 32×32); die App
+/// skaliert sie auf die Leiste.
+pub fn app_icon_rgba(hwnd_raw: isize) -> Option<(Vec<u8>, u32, u32)> {
+    use windows::Win32::Graphics::Gdi::{
+        DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO, BITMAPINFOHEADER,
+        DIB_RGB_COLORS,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetIconInfo, SendMessageTimeoutW, ICONINFO, SMTO_ABORTIFHUNG, WM_GETICON,
+    };
+    const ICON_BIG: usize = 1;
+    const ICON_SMALL2: usize = 2;
+    let window = as_hwnd(hwnd_raw);
+    let mut raw = 0isize;
+    for which in [ICON_BIG, ICON_SMALL2] {
+        let result = unsafe {
+            SendMessageTimeoutW(
+                window,
+                WM_GETICON,
+                WPARAM(which),
+                LPARAM(0),
+                SMTO_ABORTIFHUNG,
+                120,
+                None,
+            )
+        };
+        raw = result.0 as isize;
+        if raw != 0 {
+            break;
+        }
+    }
+    if raw == 0 {
+        return None;
+    }
+    let icon = windows::Win32::UI::WindowsAndMessaging::HICON(raw as *mut c_void);
+    let mut info = ICONINFO::default();
+    if unsafe { GetIconInfo(icon, &mut info) }.is_err() || info.hbmColor.is_invalid() {
+        return None;
+    }
+    let mut bitmap = BITMAP::default();
+    let copied = unsafe {
+        GetObjectW(
+            windows::Win32::Graphics::Gdi::HGDIOBJ(info.hbmColor.0),
+            std::mem::size_of::<BITMAP>() as i32,
+            Some(&mut bitmap as *mut BITMAP as *mut c_void),
+        )
+    };
+    if copied == 0 || bitmap.bmWidth <= 0 || bitmap.bmHeight <= 0 {
+        unsafe {
+            let _ = DeleteObject(windows::Win32::Graphics::Gdi::HGDIOBJ(info.hbmColor.0));
+            let _ = DeleteObject(windows::Win32::Graphics::Gdi::HGDIOBJ(info.hbmMask.0));
+        }
+        return None;
+    }
+    let width = bitmap.bmWidth as u32;
+    let height = bitmap.bmHeight as u32;
+    let mut header = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: bitmap.bmWidth,
+            // negatives Vorzeichen: Zeilen von oben nach unten
+            biHeight: -bitmap.bmHeight,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: 0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut pixels = vec![0u8; (width * height * 4) as usize];
+    let dc = unsafe { windows::Win32::Graphics::Gdi::GetDC(null_hwnd()) };
+    let lines = unsafe {
+        GetDIBits(
+            dc,
+            info.hbmColor,
+            0,
+            height,
+            Some(pixels.as_mut_ptr() as *mut c_void),
+            &mut header,
+            DIB_RGB_COLORS,
+        )
+    };
+    unsafe {
+        windows::Win32::Graphics::Gdi::ReleaseDC(null_hwnd(), dc);
+        let _ = DeleteObject(windows::Win32::Graphics::Gdi::HGDIOBJ(info.hbmColor.0));
+        let _ = DeleteObject(windows::Win32::Graphics::Gdi::HGDIOBJ(info.hbmMask.0));
+    }
+    if lines == 0 {
+        return None;
+    }
+    // BGRA -> RGBA; ohne Alpha-Kanal aus der Maske ableiten.
+    let has_alpha = pixels.chunks_exact(4).any(|pixel| pixel[3] != 0);
+    for pixel in pixels.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+        if !has_alpha {
+            let empty = pixel[0] == 0 && pixel[1] == 0 && pixel[2] == 0;
+            pixel[3] = if empty { 0 } else { 255 };
+        }
+    }
+    Some((pixels, width, height))
+}
+
+/// `_bar_switch` (wallura.py:6174-6190): nach vorn holen oder aktives
+/// Fenster minimieren.
+pub fn switch_window(hwnd_raw: isize) {
+    use windows::Win32::UI::WindowsAndMessaging::{IsWindow, SetForegroundWindow, SW_MINIMIZE, SW_RESTORE};
+    let window = as_hwnd(hwnd_raw);
+    unsafe {
+        if !IsWindow(window).as_bool() {
+            return;
+        }
+        if GetForegroundWindow() == window {
+            let _ = ShowWindow(window, SW_MINIMIZE);
+            return;
+        }
+        if IsIconic(window).as_bool() {
+            let _ = ShowWindow(window, SW_RESTORE);
+        }
+        let _ = SetForegroundWindow(window);
+    }
+}
+
+pub fn foreground_window() -> isize {
+    unsafe { GetForegroundWindow().0 as isize }
+}
+
+struct WorkAreaSearch {
+    areas: Vec<(bool, MonitorRect)>,
+}
+
+unsafe extern "system" fn work_area_proc(
+    hmon: HMONITOR,
+    _hdc: HDC,
+    _rect: *mut RECT,
+    data: LPARAM,
+) -> BOOL {
+    let search = &mut *(data.0 as *mut WorkAreaSearch);
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if GetMonitorInfoW(hmon, &mut info).as_bool() {
+        let r = info.rcWork;
+        search.areas.push((
+            info.dwFlags & MONITORINFOF_PRIMARY != 0,
+            MonitorRect {
+                x: r.left,
+                y: r.top,
+                width: r.right - r.left,
+                height: r.bottom - r.top,
+            },
+        ));
+    }
+    BOOL(1)
+}
+
+/// Arbeitsbereich eines Monitors (ohne Windows-Leiste) – `rcWork`.
+pub fn work_area(index: usize) -> Option<MonitorRect> {
+    let mut search = WorkAreaSearch { areas: Vec::new() };
+    unsafe {
+        let _ = EnumDisplayMonitors(
+            HDC(std::ptr::null_mut()),
+            None,
+            Some(work_area_proc),
+            LPARAM(&mut search as *mut WorkAreaSearch as isize),
+        );
+    }
+    search
+        .areas
+        .sort_by_key(|(primary, rect)| (!*primary, rect.x, rect.y));
+    search.areas.get(index).map(|(_, rect)| *rect)
+}
+
+/// `os.startfile` (wallura.py:6450): Standardprogramm für eine Adresse öffnen.
+pub fn open_uri(uri: &str) -> bool {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let operation = wide("open");
+    let target = wide(uri);
+    let result = unsafe {
+        ShellExecuteW(
+            null_hwnd(),
+            PCWSTR(operation.as_ptr()),
+            PCWSTR(target.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    result.0 as usize > 32
+}
+
+/// Medientaste drücken – Rückfall ohne SMTC (wallura_media.py:40, 88).
+pub fn media_key(key: u8) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYEVENTF_KEYUP};
+    unsafe {
+        keybd_event(key, 0, Default::default(), 0);
+        keybd_event(key, 0, KEYEVENTF_KEYUP, 0);
+    }
+    true
+}
+
 #[allow(dead_code)]
 fn _keep_types(_: LRESULT) {}

@@ -2,6 +2,7 @@
 
 //! Wallura – Rust/Tauri-Fassung von 2.3.0.
 
+mod bar;
 mod commands;
 mod icons;
 mod media;
@@ -42,6 +43,9 @@ fn main() {
         .setup(move |app| {
             wallpaper::start(app.handle().clone());
             build_tray(app.handle())?;
+            // Schwebende Taskleiste (Punkt 4): standardmäßig aus, richtet
+            // sich nach den Einstellungen aus 2.3.0.
+            bar::init(app.handle());
             // Symbol in der Größe, die die aktuelle Skalierung braucht.
             icons::refresh(app.handle());
             if !minimized {
@@ -89,6 +93,10 @@ fn main() {
             commands::install_tools,
             commands::check_updates,
             commands::install_update,
+            bar::bar_state,
+            bar::bar_icon,
+            bar::bar_action,
+            bar::bar_drag,
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {

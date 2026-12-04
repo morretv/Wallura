@@ -50,6 +50,8 @@ pub fn set_setting(app: AppHandle, key: String, value: Value) -> Result<(), Stri
             // Symbol (Fenster, Taskleiste, Infobereich) folgt der Farbwahl
             // wie in 2.3.0 (`on_icon`).
             "icon" => crate::icons::refresh(&app),
+            // Leiste sofort neu aufbauen (Position, Größe, Taskleiste).
+            key if key.starts_with("bar.") => crate::bar::refresh(&app),
             "volume" => volume = Some(inner.cfg.volume),
             "autostart" => autostart = Some(inner.cfg.autostart),
             "fit" | "fps_limit" | "speed" | "flip" | "rotate180" | "grayscale" | "brightness"
@@ -622,6 +624,9 @@ pub fn open_data_dir(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn quit_app(app: AppHandle) -> Result<(), String> {
+    // Windows-Taskleiste zurückholen und den Dashboard-Server sauber beenden,
+    // bevor der Prozess geht (2.3.0: `_bar_off` + `_taskbar_restore`).
+    crate::bar::shutdown(&app);
     lock(&app).send(WallpaperCmd::Quit);
     std::thread::sleep(Duration::from_millis(200));
     app.exit(0);

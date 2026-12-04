@@ -7,20 +7,32 @@ license.workspace = true
 authors.workspace = true
 description = "Wallura – Windows-Anbindung (Monitore, Desktop-Einbettung, DPAPI, Autostart)"
 
+# Gilt für alle Systeme: die Zustandstypen (Medien, Akku) kommen aus dem Kern,
+# damit auch die Nicht-Windows-Fassade sie zurückgeben kann.
+[dependencies]
+wallura-core = { path = "../wallura-core" }
+serde = { workspace = true }
+base64 = { workspace = true }
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
+  "Win32_Graphics_Dwm",
   "Win32_UI_HiDpi",
   "Win32_UI_WindowsAndMessaging",
   "Win32_UI_Shell",
+  "Win32_UI_Input_KeyboardAndMouse",
   "Win32_System_Threading",
   "Win32_System_JobObjects",
   "Win32_System_StationsAndDesktops",
   "Win32_System_Power",
   "Win32_System_SystemInformation",
   "Win32_Security_Cryptography",
+  "Foundation",
+  "Foundation_Collections",
+  "Media",
+  "Media_Control",
+  "Storage_Streams",
 ] }
 winreg = "0.52"
-base64 = { workspace = true }
-serde = { workspace = true }

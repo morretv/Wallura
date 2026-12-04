@@ -1,0 +1,193 @@
+/* Schwebende Taskleiste – Maße und Farben aus Wallura 2.3.0.
+ *
+ * Farben (wallura_theme.py:31-48):
+ *   AKZENT   (92, 200, 255)  #5CC8FF
+ *   TEXT     (243, 245, 249) #F3F5F9
+ *   GEDÄMPFT (152, 163, 181) #98A3B5
+ *   CHIP     #1A2130   CHIP_HOVER #232C3E   CHIP_BORDER #2C374A
+ *   Material „bar“: oben (32, 40, 55) #202837, unten (12, 15, 22) #0C0F16,
+ *   Akzent-Schleier 44/255, Violett-Schleier 30/255 (th.material).
+ *
+ * Maße (wallura.py:5734-5768, 5994-6040):
+ *   Blase   62 hoch, Knopf 38, Radius 31
+ *   Leiste  52 hoch, Knopf 36, Radius 14
+ *   Kreis   72 × 72, Knopf 50, Radius 36
+ *   Seite   72 breit, Knopf 44, Radius 24
+ */
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  color: #F3F5F9;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body.style-blase  { --chip: 38px; --radius: 31px; --glyph: 13px; --mark-inset: -9px; }
+body.style-leiste { --chip: 36px; --radius: 14px; --glyph: 13px; --mark-inset: -7px; }
+body.style-kreis  { --chip: 50px; --radius: 36px; --glyph: 17px; --mark-inset: -7px; }
+body.side         { --chip: 44px; --radius: 24px; --glyph: 13px; --mark-inset: -7px; }
+
+/* Gerenderte Glasfläche wie `th.material(w, h, radius, "bar")`: Verlauf,
+   zwei Lichtschleier, Höhenlicht an der Oberkante. */
+.bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  width: 100%;
+  padding: 0 13px;
+  background:
+    radial-gradient(120% 150% at 16% -8%, rgba(92, 200, 255, .17), rgba(92, 200, 255, 0) 62%),
+    radial-gradient(110% 130% at 92% 104%, rgba(167, 139, 250, .12), rgba(167, 139, 250, 0) 60%),
+    radial-gradient(90% 120% at 50% 42%, rgba(40, 60, 90, .10), rgba(40, 60, 90, 0) 70%),
+    linear-gradient(180deg, rgba(255, 255, 255, .10) 0%, rgba(255, 255, 255, 0) 55%),
+    linear-gradient(180deg, #202837 0%, #0C0F16 100%);
+  border-radius: var(--radius);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .10),
+    inset 0 0 0 1px rgba(255, 255, 255, .05),
+    0 10px 28px rgba(0, 0, 0, .42);
+  cursor: default;
+}
+
+body.side .bar {
+  flex-direction: column;
+  justify-content: flex-start;
+  padding: 14px 0;
+}
+
+/* Knopf (Chip) mit Glyphe – `_bar_button`. */
+.chip {
+  position: relative;
+  flex: none;
+  width: var(--chip);
+  height: var(--chip);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid #2C374A;
+  border-radius: 11px;
+  background: #1A2130;
+  color: #F3F5F9;
+  font-size: var(--glyph);
+  line-height: 1;
+  cursor: default;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+body.style-kreis .chip { border-radius: 25px; }
+body.side .chip { border-radius: 13px; }
+
+.chip:hover {
+  background: #232C3E;
+  color: #5CC8FF;
+}
+
+/* Die Glyphen kommen aus „Segoe MDL2 Assets“ – wie in 2.3.0. */
+.glyph {
+  font-family: "Segoe MDL2 Assets", "Segoe Fluent Icons", sans-serif;
+  font-size: var(--glyph);
+  font-style: normal;
+  font-weight: normal;
+  line-height: 1;
+  transform: translateY(0);
+}
+
+.chip.muted { color: #98A3B5; }
+.chip.muted:hover { color: #5CC8FF; }
+
+/* Programm-Symbole: Chip mit Symbol, Akzentpunkt am unteren Rand. */
+.app { padding: 0; }
+.app img {
+  width: calc(var(--chip) - 8px);
+  height: calc(var(--chip) - 8px);
+  image-rendering: auto;
+  border-radius: 4px;
+  display: block;
+}
+.app .letter {
+  width: calc(var(--chip) - 8px);
+  height: calc(var(--chip) - 8px);
+  border-radius: 6px;
+  background: #2C374A;
+  color: #F3F5F9;
+  display: grid;
+  place-items: center;
+  font-size: calc(var(--chip) * 0.42);
+  font-weight: 700;
+}
+.app .mark {
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border-radius: 50%;
+  background: #5CC8FF;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.app.active .mark { opacity: 1; }
+
+/* Mini-Player: rundes Cover mit Platzhalter, daneben Play/Pause. */
+.cover {
+  display: grid;
+  place-items: center;
+  background: #1A2130;
+}
+.cover .holder {
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: #121924;
+  display: grid;
+  place-items: center;
+  color: #98A3B5;
+  font-size: 12px;
+}
+.play {
+  width: calc(var(--chip) - 2px);
+  height: calc(var(--chip) - 2px);
+  color: #98A3B5;
+}
+body.side .play { width: var(--chip); height: var(--chip); }
+
+/* Trennlinien (`_bar_separator`: #2B3546). */
+.sep {
+  flex: none;
+  align-self: stretch;
+  width: 1px;
+  margin: 14px 0;
+  background: #2B3546;
+}
+body.side .sep {
+  width: auto;
+  height: 1px;
+  align-self: stretch;
+  margin: 0 18px;
+}
+body.style-kreis .sep { display: none; }
+
+/* Abstände wie in 2.3.0: nach den Aktionen 4 px, dann Trennlinie + 12 px,
+   je Programm 10 px, vor Home/Schließen 8 px. */
+.section { display: flex; align-items: center; gap: 4px; }
+body.side .section { flex-direction: column; }
+.after-actions { margin-left: 4px; }
+.apps { margin-left: 8px; }
+.apps:empty { display: none; }
+.media-start { margin-left: 4px; }
+.end { margin-left: 4px; }
+body.side .after-actions,
+body.side .apps,
+body.side .media-start,
+body.side .end { margin-left: 0; }
+
+/* Beim Ziehen soll nichts markiert werden. */
+.bar.dragging { cursor: grabbing; }

@@ -8,14 +8,18 @@ pub mod accounts;
 pub mod admin;
 pub mod config;
 pub mod http;
+pub mod layout;
 pub mod library;
+pub mod media;
 pub mod mpv;
+pub mod notch;
 pub mod options;
 pub mod paths;
 pub mod schedule;
 pub mod tools;
 pub mod update;
 pub mod util;
+pub mod widgets;
 
 /// Höchste Version, die dieses Programm als „sich selbst“ meldet.
 pub const APP_NAME: &str = "Wallura";

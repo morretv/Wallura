@@ -1024,6 +1024,7 @@ version = "4.1.0"
 dependencies = [
  "base64",
  "serde",
+ "wallura-core",
  "windows",
  "winreg",
 ]
