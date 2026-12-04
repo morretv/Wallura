@@ -30,7 +30,7 @@ oder Prüfung) belegt · ✖ = mit Begründung gestrichen.
 | 0.2 | Gleiches Aussehen wie 2.3.0 (Abnahme über `docs/compare/`) | ◐ |
 | 0.3 | Gleiches Verhalten (Texte, Zeiten, Reihenfolge, Standardwerte) | ◐ |
 | 0.4 | Alle sichtbaren Texte Deutsch | ☑ |
-| 0.5 | Nur `MorreTv` ist Administrator, Entscheidung auf dem Server | ☑ |
+| 0.5 | Nur `MorreTv` meldet sich als Administrator an; er kann Premium oder Admin vergeben, Entscheidung auf dem Server | ☑ |
 | 0.6 | Update von 2.x ohne Deinstallation, Daten bleiben | ◐ |
 | 0.7 | **Nicht** Teil dieses Auftrags: Panel, Notch, Widgets, Handy-Dashboard (siehe Abschnitt G) | ☑ |
 
@@ -140,7 +140,7 @@ oder Prüfung) belegt · ✖ = mit Begründung gestrichen.
 | E12 | Token mit DPAPI verschlüsselt, nie im Klartext | ☑ |
 | E13 | Abmelden löscht das Token lokal und widerruft es auf dem Server | ☑ |
 | E14 | Konten-Übersicht nur nach Server-Bestätigung (der Fehler aus `ADMIN-FEHLER.md` ist behoben) | ◐ |
-| E15 | Aktionen: Premium setzen/entziehen, sperren/entsperren, löschen, Passwort zurücksetzen, Gerät entfernen, alle Tokens widerrufen, eigenes Admin-Passwort ändern | ◐ |
+| E15 | Aktionen: Premium setzen/entziehen, Admin vergeben/entziehen, sperren/entsperren, löschen, Passwort zurücksetzen, Gerät entfernen, alle Tokens widerrufen, eigenes Admin-Passwort ändern | ◐ |
 | E16 | Jede Aktion mit Bestätigungsdialog (Texte aus `04`, Abschnitt 5) | ◐ |
 | E17 | Fehler sichtbar und verständlich, zusätzlich in `error.log` | ◐ |
 | E18 | Authentifizierte Anfragen nur mit Zertifikatsprüfung (rustls) | ☑ |
@@ -174,8 +174,8 @@ oder Prüfung) belegt · ✖ = mit Begründung gestrichen.
 
 Der ursprüngliche Port hatte diese Bereiche ausgelassen. Der Korrekturauftrag
 verlangt sie ausdrücklich (Punkt 4 und 5), deshalb sind sie hier wieder aktiven
-Punkten zugeordnet. Die Leiste (G1) und das Handy-Dashboard (G8) sind in 4.2.0 gebaut;
-Notch-Oberfläche, Widget-Overlay, Desk-Anzeige und Glas-Material fehlen noch
+Punkten zugeordnet. Die Leiste (G1) und das Handy-Dashboard (G8) sind in 4.2.0 gebaut,
+der eigene Desktop (G9) in 4.2.1; Notch-Oberfläche, Widget-Overlay und Glas-Material fehlen noch
 (Details: `docs/compare/ABWEICHUNGEN.md`).
 
 | Nr. | Funktion | Status |
@@ -188,6 +188,7 @@ Notch-Oberfläche, Widget-Overlay, Desk-Anzeige und Glas-Material fehlen noch
 | G6 | Gerendertes Glas-Material für Leiste/Notch/Widgets | ☐ |
 | G7 | Tastenkürzel der App (Leertaste, N, R, F – siehe `06`, Abschnitt 7) | ☐ |
 | G8 | Handy-Dashboard/Android-App | ◐ |
+| G9 | Eigener Desktop: Vorschau, Bibliotheksauswahl, Anwenden/Speichern/Beenden (4.2.1) | ◐ |
 
 ## H. Dokumentation, Sicherheit, Abnahme
 
@@ -216,6 +217,17 @@ Notch-Oberfläche, Widget-Overlay, Desk-Anzeige und Glas-Material fehlen noch
    gebaut (Vorgabe des Auftrags). Liste: `docs/reference/README.md`.
 
 ---
+
+## Stand 4.2.1 – Eigener Desktop
+
+Die Seite „Eigener Desktop“ hat Vorschau, „Eigene Datei“ mit
+„Aus Bibliothek“/„Datei wählen“/„Entfernen“ und die Aktionen „Desktop
+anwenden“, „Als Wallpaper speichern“ und „Beenden“ aus 2.3.0 zurück. Das
+Live-Overlay schreibt das unveränderte Lua-Skript aus 2.3.0 nach
+`%APPDATA%\Wallura` und gibt es mpv mit `--script` und `--osd-level=1` mit.
+Belege: `cargo test -p wallura-core` (111 Tests, darunter die Desk-Tests) und
+`node --check app/ui/app.js`. Nicht ausführbar hier: Windows-Lauf, mpv,
+Datei-Dialog, WebView-Leinwand (kein Windows/WebView2 in dieser Umgebung).
 
 ## Stand 4.2.0 – Belege
 

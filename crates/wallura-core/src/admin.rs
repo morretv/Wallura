@@ -75,6 +75,9 @@ pub struct ServerAccount {
     pub premium: bool,
     #[serde(default)]
     pub locked: bool,
+    /// `admin` oder `user` – der Server entscheidet.
+    #[serde(default)]
+    pub role: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -292,6 +295,17 @@ impl AdminClient {
         self.request(
             "/api/admin/premium",
             Some(json!({"name": name, "premium": on})),
+            None,
+            true,
+            TIMEOUT_SECS,
+        )
+    }
+
+    /// Premium oder Admin vergeben. `MorreTv` selbst ist auf dem Server geschützt.
+    pub fn set_role(&mut self, name: &str, admin: bool) -> Result<Value, AdminError> {
+        self.request(
+            "/api/admin/role",
+            Some(json!({"name": name, "role": if admin { "admin" } else { "user" }})),
             None,
             true,
             TIMEOUT_SECS,
@@ -543,7 +557,7 @@ mod tests {
     fn accounts_are_parsed() {
         let (url, handle) = serve(
             "HTTP/1.1 200 OK",
-            r#"{"accounts":[{"name":"Mauro","device":"PC","platform":"Windows","premium":true,"locked":false}]}"#,
+            r#"{"accounts":[{"name":"Mauro","device":"PC","platform":"Windows","premium":true,"locked":false,"role":"admin"}]}"#,
         );
         let mut client = AdminClient::new(&url);
         client.set_token("t".into());
@@ -551,7 +565,23 @@ mod tests {
         assert_eq!(accounts.len(), 1);
         assert_eq!(accounts[0].name, "Mauro");
         assert!(accounts[0].premium);
+        assert_eq!(accounts[0].role, "admin");
         handle.join().expect("Server");
+    }
+
+    #[test]
+    fn role_change_posts_name_and_role() {
+        let (url, handle) = serve(
+            "HTTP/1.1 200 OK",
+            r#"{"ok":true,"name":"Mauro","role":"admin"}"#,
+        );
+        let mut client = AdminClient::new(&url);
+        client.set_token("t".into());
+        client.set_role("Mauro", true).expect("Rolle");
+        let request = handle.join().expect("Server");
+        assert!(request.starts_with("POST /api/admin/role "), "{request}");
+        assert!(request.contains("\"role\":\"admin\""), "{request}");
+        assert!(request.contains("\"name\":\"Mauro\""), "{request}");
     }
 
     #[test]

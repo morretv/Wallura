@@ -5,6 +5,7 @@
 mod bar;
 mod commands;
 mod dashboard;
+mod desk_assets;
 mod icons;
 mod media;
 mod state;
@@ -79,6 +80,12 @@ fn main() {
             commands::screenshot,
             commands::download_item,
             commands::remake_thumbs,
+            commands::desk_background,
+            commands::desk_set_background,
+            commands::desk_pick_background,
+            commands::desk_apply,
+            commands::desk_export,
+            commands::desk_stop,
             commands::export_library,
             commands::import_library,
             commands::remove_duplicates,

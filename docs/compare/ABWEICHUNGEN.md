@@ -133,8 +133,8 @@ Diese Punkte sind **noch nicht** umgesetzt und stehen so auch in
   sind vorhanden, es gibt aber noch kein Notch-Fenster in der Oberfläche.
 - **Widgets auf dem Wallpaper** (Musik, Akku, Ping, Day-Clock) als mpv-Overlay:
   Logik und Messung vorhanden, Einblendung fehlt.
-- **Desk-Overlay** (Uhr/Datum/Text auf dem Wallpaper): Einstellungen vorhanden,
-  Anzeige fehlt.
+- ~~**Desk-Overlay** (Uhr/Datum/Text auf dem Wallpaper): Einstellungen vorhanden,
+  Anzeige fehlt.~~ In 4.2.1 gebaut – siehe „Stand 4.2.1“ unten.
 - **Glas-Material** für Leiste/Notch/Widgets: Windows-Aufrufe vorhanden, von der
   Leiste noch nicht benutzt.
 - **Tastenkürzel der App** (Leertaste, N, R, F) sind nicht angebunden.
@@ -142,3 +142,33 @@ Diese Punkte sind **noch nicht** umgesetzt und stehen so auch in
   Windows und Browser in dieser Umgebung nicht erzeugbar.
 - Startzeit und Leerlaufverbrauch sind nicht gemessen (kein Windows-Start
   möglich); im README stehen deshalb weiterhin keine Zahlen.
+
+## Stand 4.2.1 – Eigener Desktop
+
+Die Seite „Eigener Desktop“ hat wieder alles aus 2.3.0 (`wallura.py:4579-4751`):
+
+- **Vorschau** (960×540) direkt in der Seite. Sie zeichnet Hintergrund,
+  Abdunklung, Uhr, Datum und eigenen Text mit derselben Rechnung wie
+  `render_desk_image` und aktualisiert die Uhr jede Sekunde.
+- **Eigene Datei**: Zeile mit dem Titel des gewählten Wallpapers aus der
+  Bibliothek, dazu „Aus Bibliothek“, „Datei wählen“ und „Entfernen“. Die
+  Auswahl zeigt alle bereits hinzugefügten Wallpaper mit Vorschaubild.
+- **Aktionen**: „Desktop anwenden“, „Als Wallpaper speichern“, „Beenden“
+  (letzteres nur, wenn der Desktop läuft) und der Tipp-Text aus 2.3.0.
+- **Anwenden** legt den Eintrag `desk` an bzw. aktualisiert ihn und startet ihn
+  auf allen Monitoren. Das Lua-Overlay (`crates/wallura-core/src/desk_lua.rs`,
+  unverändert aus 2.3.0) zeichnet Uhr, Datum und Text live; mpv bekommt dafür
+  `--script=…` und `--osd-level=1` wie im Original (wallura.py:1878). Beim
+  erneuten Anwenden wird der Desk neu gestartet, damit Hintergrund und
+  Einstellungen greifen.
+- **Speichern** rendert die Vorschau in 1920×1080 auf der Leinwand der WebView
+  (echte Windows-Schriften), schickt das PNG an die App und legt es in
+  `downloads` und in der Bibliothek ab.
+- **Motive**: Die vier Bilder aus `assets/desktop` sind in die App eingebettet
+  (`app/src-tauri/src/desk_assets.rs`), weil der Installer den Ordner nicht
+  mitkopiert; beim ersten Gebrauch landen sie in `%APPDATA%\Wallura\desk`.
+
+In dieser Umgebung nicht prüfbar: Windows-Lauf, mpv-Overlay auf dem Desktop,
+Datei-Dialog und die WebView-Leinwand. `cargo test -p wallura-core` deckt die
+Lua-Konfiguration, die Skriptpfade je Auflösung, `--script`/`--osd-level` und
+die Farb-/Positionszuordnung ab (111 Tests).

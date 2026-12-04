@@ -48,6 +48,8 @@ let searchTimer = null;
 let volumeTimer = null;
 let settingsSignature = "";
 let deskSignature = "";
+let deskImage = null;
+let deskTimer = null;
 
 // ------------------------------------------------------------------ Helfer
 
@@ -896,7 +898,7 @@ function buildCloudSection(root) {
     "Alle Konten, die auf PCs mit Wallura angelegt wurden – " +
     "nur sichtbar, wenn der Server „" + ADMIN_NAME + "“ bestätigt hat.");
   const node = row(box, "Konten-Übersicht",
-    "Premium, Sperre, Passwort und Löschen wirken auf dem Server und damit auf allen Geräten.");
+    "Premium, Admin, Sperre, Passwort und Löschen wirken auf dem Server und damit auf allen Geräten.");
   node.appendChild(button("Aktualisieren", "secondary",
     () => invoke("admin_accounts").then(refresh).catch((e) => toast(errorText(e), true)),
     { width: 130, height: 32 }));
@@ -928,6 +930,10 @@ function buildCloudSection(root) {
     const info = el("div", "grow");
     const nameRow = el("div");
     nameRow.appendChild(el("span", "name", account.name));
+    if (account.role === "admin") {
+      nameRow.appendChild(document.createTextNode(" "));
+      nameRow.appendChild(el("span", "badge-premium", "ADMIN"));
+    }
     if (account.premium) {
       nameRow.appendChild(document.createTextNode(" "));
       nameRow.appendChild(el("span", "badge-premium", "PREMIUM"));
@@ -938,12 +944,26 @@ function buildCloudSection(root) {
     }
     info.appendChild(nameRow);
     const seen = account.last_seen ? formatDate(account.last_seen) : "unbekannt";
+    const place = account.platform || account.device
+      ? (account.platform || "unbekannt") + "  ·  " + (account.device || "unbekannt")
+      : "kein Gerät gemeldet";
     info.appendChild(el("div", "meta",
-      (account.platform || "unbekannt") + "  ·  " + (account.device || "unbekannt") + "  ·  zuletzt " + seen));
+      roleLabel(account.role) + "  ·  " + place + "  ·  zuletzt " + seen));
     line.appendChild(info);
     line.appendChild(button(account.premium ? "Kein Premium" : "Premium", "secondary",
       () => invoke("admin_action", { action: "premium", name: account.name, value: !account.premium })
         .then(refresh).catch((e) => toast(errorText(e), true)), { height: 30 }));
+    if (account.name.toLowerCase() !== ADMIN_NAME.toLowerCase()) {
+      line.appendChild(button(account.role === "admin" ? "Kein Admin" : "Admin", "secondary",
+        () => confirmDialog(account.role === "admin" ? "Adminrechte entziehen" : "Zum Administrator machen",
+          account.role === "admin"
+            ? "„" + account.name + "“ ist danach wieder ein normales Konto – Premium bleibt unverändert."
+            : "„" + account.name + "“ zum Administrator machen? Der Account hat danach alle Premium-Funktionen.",
+          account.role === "admin" ? "Entziehen" : "Admin geben", false,
+          () => invoke("admin_action", {
+            action: "role", name: account.name, value: account.role !== "admin",
+          })), { height: 30 }));
+    }
     line.appendChild(button(account.locked ? "Entsperren" : "Sperren", "secondary",
       () => confirmDialog(account.locked ? "Konto entsperren" : "Konto sperren",
         account.locked
@@ -1046,10 +1066,205 @@ function buildDataSection(root) {
 
 // ------------------------------------------------------------------ Eigener Desktop
 
+// Farben, Wochentage und Monate wie in wallura.py:154-158 und 1584-1606.
+const DESK_RGB = {
+  "Weiß": [255, 255, 255],
+  "Anthrazit": [22, 24, 29],
+  "Akzent": [76, 194, 255],
+  "Gold": [245, 191, 63],
+  "Mint": [126, 240, 192],
+  "Rosé": [255, 111, 174],
+};
+const DESK_WEEK = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
+const DESK_MONTH = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August",
+  "September", "Oktober", "November", "Dezember"];
+
+function deskClockText(now, use24) {
+  const pad = (value) => String(value).padStart(2, "0");
+  if (use24) return pad(now.getHours()) + ":" + pad(now.getMinutes());
+  let hour = now.getHours() % 12;
+  if (hour === 0) hour = 12;
+  return hour + ":" + pad(now.getMinutes()) + (now.getHours() < 12 ? " AM" : " PM");
+}
+
+/// Dieselben Zeilen, die auch das Lua-Overlay zeichnet (wallura.py:1584-1606).
+function deskLines(desk, style, use24, now) {
+  const size = Number(desk.size) || 72;
+  const clock = deskClockText(now, use24);
+  const weekday = DESK_WEEK[now.getDay()];
+  const long = weekday + ", " + now.getDate() + ". " + DESK_MONTH[now.getMonth()];
+  const day = now.getDate() + ". " + DESK_MONTH[now.getMonth()];
+  const sub = Math.max(13, Math.floor(size * 0.34));
+  let lines = [];
+  if (!desk.clock && !desk.date) {
+    lines = [];
+  } else if (!desk.clock) {
+    lines = [[long, sub, false]];
+  } else if (!desk.date) {
+    lines = [[clock, size, true]];
+  } else if (style === "Uhr groß") {
+    lines = [[clock, size, true], [long, sub, false]];
+  } else if (style === "Kompakt") {
+    lines = [[clock + "  ·  " + long, Math.max(20, Math.floor(size * 0.62)), true]];
+  } else if (style === "Nur Uhrzeit") {
+    lines = [[clock, size, true]];
+  } else {
+    lines = [[weekday, sub, false], [day, Math.floor(size * 0.44), true], [clock, size, true]];
+  }
+  const text = String(desk.text || "").split(/\s+/).filter(Boolean).join(" ").slice(0, 80);
+  if (text) lines.push([text, Math.max(13, Math.floor(size * 0.36)), false]);
+  return lines;
+}
+
+/// Hintergrund + Abdunklung + Uhr auf eine Leinwand zeichnen – Vorschau und Export
+/// nutzen dieselbe Funktion, damit beide gleich aussehen (wallura.py:1608-1640).
+function drawDesk(canvas, desk, style, use24, image, now) {
+  const W = canvas.width;
+  const H = canvas.height;
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#0a0c12";
+  ctx.fillRect(0, 0, W, H);
+  if (image && image.complete && image.naturalWidth) {
+    const scale = Math.max(W / image.naturalWidth, H / image.naturalHeight);
+    const w = image.naturalWidth * scale;
+    const h = image.naturalHeight * scale;
+    ctx.drawImage(image, (W - w) / 2, (H - h) / 2, w, h);
+  }
+  const start = Math.floor(H * 0.42);
+  const scrim = ctx.createLinearGradient(0, start, 0, H);
+  scrim.addColorStop(0, "rgba(0,0,0,0)");
+  scrim.addColorStop(0.3, "rgba(0,0,0,0.055)");
+  scrim.addColorStop(0.65, "rgba(0,0,0,0.23)");
+  scrim.addColorStop(1, "rgba(0,0,0,0.49)");
+  ctx.fillStyle = scrim;
+  ctx.fillRect(0, start, W, H - start);
+
+  const lines = deskLines(desk, style, use24, now);
+  if (!lines.length) return;
+  const pos = String(desk.pos || "");
+  const top = pos.startsWith("Oben");
+  const align = pos.endsWith("rechts") ? "right" : (pos.endsWith("links") ? "left" : "center");
+  const margin = Math.max(24, Math.floor(Math.min(W, H) * 0.06));
+  const heights = lines.map(([, lineSize]) => Math.floor(lineSize * H / 1080 * 1.3));
+  let y = top ? margin : H - margin - heights.reduce((sum, value) => sum + value, 0);
+  const rgb = DESK_RGB[desk.color] || DESK_RGB["Weiß"];
+  ctx.fillStyle = "rgb(" + rgb.join(",") + ")";
+  ctx.textAlign = align;
+  ctx.textBaseline = "top";
+  const x = align === "left" ? margin : (align === "right" ? W - margin : Math.floor(W / 2));
+  lines.forEach(([text, lineSize, bold], index) => {
+    const px = Math.max(10, Math.floor(lineSize * H / 1080));
+    ctx.font = (bold ? "600 " : "400 ") + px + "px \"" + (desk.font || "Segoe UI") +
+      "\", \"Segoe UI\", sans-serif";
+    ctx.fillText(text, x, y);
+    y += heights[index];
+  });
+}
+
+function drawDeskPreview() {
+  if (!state) return;
+  const canvas = document.getElementById("desk-preview");
+  if (!canvas) return;
+  drawDesk(canvas, state.config.desk, state.config.widgets.clock_style,
+    state.config.widgets.clock_24h !== false, deskImage, new Date());
+}
+
+function startDeskClock() {
+  clearInterval(deskTimer);
+  deskTimer = setInterval(() => {
+    if (!document.getElementById("desk-preview")) {
+      clearInterval(deskTimer);
+      deskTimer = null;
+      return;
+    }
+    drawDeskPreview();
+  }, 1000);
+}
+
+/// Bibliotheksauswahl für den Hintergrund (wallura.py:4528-4544).
+function showDeskLibrary() {
+  const items = (state.config.items || []).filter((item) => item.id !== "desk");
+  if (!items.length) {
+    toast("Deine Bibliothek ist noch leer – füge zuerst ein Wallpaper hinzu.", true);
+    return;
+  }
+  const root = document.getElementById("dialog-root");
+  root.replaceChildren();
+  const overlay = el("div", "overlay");
+  const dialog = el("div", "dialog picker-dialog");
+  dialog.appendChild(el("h2", null, "Aus Bibliothek wählen"));
+  dialog.appendChild(el("p", "sub",
+    "Ein bereits hinzugefügtes Wallpaper als Hintergrund für deinen Desktop."));
+  const grid = el("div", "picker-grid");
+  for (const item of items) {
+    const card = el("button", "picker-card");
+    card.type = "button";
+    const thumb = el("div", "thumb");
+    if (item.thumb) {
+      const image = el("img");
+      image.src = item.thumb;
+      image.alt = item.title || "";
+      thumb.appendChild(image);
+    } else {
+      thumb.appendChild(el("div", "placeholder"));
+      loadThumb(item.id, thumb);
+    }
+    card.appendChild(thumb);
+    card.appendChild(el("div", "picker-title", item.title || item.src));
+    card.addEventListener("click", () => {
+      close();
+      invoke("desk_set_background", { src: item.src })
+        .then(refresh)
+        .catch((error) => toast(errorText(error), true));
+    });
+    grid.appendChild(card);
+  }
+  dialog.appendChild(grid);
+  const actions = el("div", "actions");
+  const cancel = button("Abbrechen", "secondary", close);
+  actions.appendChild(cancel);
+  dialog.appendChild(actions);
+  overlay.appendChild(dialog);
+  root.appendChild(overlay);
+  overlay.addEventListener("click", (event) => {
+    if (event.target === overlay) close();
+  });
+
+  function close() {
+    root.replaceChildren();
+    document.removeEventListener("keydown", onKey);
+  }
+  function onKey(event) {
+    if (event.key === "Escape") close();
+  }
+  document.addEventListener("keydown", onKey);
+}
+
+function exportDesk() {
+  if (!deskImage) {
+    toast("Die Vorschau ist noch nicht fertig geladen.", true);
+    return;
+  }
+  const desk = state.config.desk;
+  const canvas = document.createElement("canvas");
+  canvas.width = 1920;
+  canvas.height = 1080;
+  drawDesk(canvas, desk, state.config.widgets.clock_style,
+    state.config.widgets.clock_24h !== false, deskImage, new Date());
+  invoke("desk_export", { png: canvas.toDataURL("image/png") })
+    .then(() => {
+      toast("Wallpaper gespeichert");
+      return refresh();
+    })
+    .catch((error) => toast(errorText(error), true));
+}
+
 function renderDesk() {
   if (!state) return;
-  const signature = JSON.stringify([state.config.desk, state.config.items, state.account,
-    state.is_admin, isPremium()]);
+  const signature = JSON.stringify([state.config.desk, state.config.items, state.config.assign,
+    state.config.widgets.clock_style, state.config.widgets.clock_24h,
+    state.account, state.is_admin, isPremium()]);
   if (signature === deskSignature) return;
   deskSignature = signature;
   const root = document.getElementById("desk-body");
@@ -1084,6 +1299,50 @@ function renderDesk() {
   }
   bg.appendChild(themes);
 
+  const own = String(desk.bg || "").trim();
+  const picked = (state.config.items || []).find((item) => item.id !== "desk" && item.src === own);
+  const shown = own ? ((picked && picked.title) || own.split(/[\\/]/).pop() || own) : "";
+  node = row(bg, "Eigene Datei", shown || "Noch keine eigene Datei gewählt.");
+  let acts = el("div", "control");
+  acts.appendChild(button("Aus Bibliothek", "secondary", showDeskLibrary, { width: 124, height: 30 }));
+  acts.appendChild(button("Datei wählen", "secondary",
+    () => invoke("desk_pick_background").then(refresh).catch((e) => toast(errorText(e), true)),
+    { width: 114, height: 30 }));
+  if (own) {
+    acts.appendChild(button("Entfernen", "ghost",
+      () => invoke("desk_set_background", { src: "" }).then(refresh)
+        .catch((e) => toast(errorText(e), true)),
+      { width: 100, height: 30 }));
+  }
+  node.appendChild(acts);
+
+  const preview = el("div", "desk-preview");
+  const canvas = el("canvas");
+  canvas.id = "desk-preview";
+  canvas.width = 960;
+  canvas.height = 540;
+  preview.appendChild(canvas);
+  const loading = el("div", "desk-preview-note", "Vorschau wird geladen …");
+  preview.appendChild(loading);
+  bg.appendChild(preview);
+  deskImage = null;
+  drawDeskPreview();
+  invoke("desk_background").then((uri) => {
+    if (!uri) {
+      loading.textContent = "Vorschau gerade nicht verfügbar";
+      return;
+    }
+    const image = new Image();
+    image.onload = () => {
+      deskImage = image;
+      loading.remove();
+      drawDeskPreview();
+    };
+    image.onerror = () => { loading.textContent = "Vorschau gerade nicht verfügbar"; };
+    image.src = uri;
+  }).catch(() => { loading.textContent = "Vorschau gerade nicht verfügbar"; });
+  startDeskClock();
+
   const overlay = section(root, "Overlay", "Uhr, Datum und eigener Text – live über dem Hintergrund.");
   node = row(overlay, "Uhrzeit", "Große Digitaluhr, aktualisiert sich jede Sekunde.");
   node.appendChild(switchControl(desk.clock, (value) => setSetting("desk.clock", value)));
@@ -1113,6 +1372,23 @@ function renderDesk() {
   node = row(overlay, "Day-Clock-Stil", DAY_CLOCK_HINT[state.config.widgets.clock_style] || "");
   node.appendChild(selectControl(DAY_CLOCK_STYLES.map((v) => [v, v]), state.config.widgets.clock_style,
     (value) => setSetting("widgets.clock_style", value)));
+
+  acts = el("div", "desk-actions");
+  acts.appendChild(button("Desktop anwenden", "primary",
+    () => invoke("desk_apply").then(refresh).catch((e) => toast(errorText(e), true)),
+    { width: 200, height: 40 }));
+  acts.appendChild(button("Als Wallpaper speichern", "secondary", exportDesk,
+    { width: 210, height: 40 }));
+  const running = Object.values(state.config.assign || {}).includes("desk");
+  if (running) {
+    acts.appendChild(button("Beenden", "ghost",
+      () => invoke("desk_stop").then(refresh).catch((e) => toast(errorText(e), true)),
+      { width: 120, height: 40 }));
+  }
+  root.appendChild(acts);
+  root.appendChild(el("p", "desk-tip",
+    "Tipp: „Als Wallpaper speichern“ legt ein fertiges Bild mit Uhr und Text in deiner " +
+    "Bibliothek ab."));
 }
 
 // ------------------------------------------------------------------ Player-Leiste

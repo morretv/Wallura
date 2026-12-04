@@ -51,6 +51,8 @@ pub struct MpvOptions {
     pub widgets: bool,
     pub ytdl_path: Option<PathBuf>,
     pub fps_script: Option<PathBuf>,
+    /// Lua-Skript für das Desk-Overlay (Uhr, Datum, Text).
+    pub desk_script: Option<PathBuf>,
     pub pid: u32,
     pub monitor: usize,
     pub log_file: PathBuf,
@@ -73,6 +75,7 @@ impl MpvOptions {
             widgets: cfg.widgets.music || cfg.widgets.battery || cfg.widgets.ping,
             ytdl_path: None,
             fps_script: None,
+            desk_script: None,
             pid,
             monitor,
             log_file,
@@ -116,7 +119,15 @@ pub fn base_args(opts: &MpvOptions, local_file: bool) -> Vec<String> {
         "--force-window=immediate".into(),
         "--no-border".into(),
         "--no-osc".into(),
-        format!("--osd-level={}", if opts.widgets { 1 } else { 0 }),
+        // 2.3.0 schaltet für Widgets und das Desk-Overlay auf 1 (wallura.py:1878, 1892).
+        format!(
+            "--osd-level={}",
+            if opts.widgets || opts.desk_script.is_some() {
+                1
+            } else {
+                0
+            }
+        ),
         "--no-input-default-bindings".into(),
         "--window-dragging=no".into(),
         "--input-cursor=no".into(),
@@ -164,6 +175,9 @@ pub fn base_args(opts: &MpvOptions, local_file: bool) -> Vec<String> {
     if let Some(ytdlp) = &opts.ytdl_path {
         let path = ytdlp.to_string_lossy().replace('\\', "/");
         args.push(format!("--script-opts=ytdl_hook-ytdl_path={path}"));
+    }
+    if let Some(script) = &opts.desk_script {
+        args.push(format!("--script={}", script.to_string_lossy()));
     }
     if let Some(script) = &opts.fps_script {
         if opts.fps_limit > 0 || opts.flip {
@@ -510,6 +524,7 @@ mod tests {
             widgets: false,
             ytdl_path: None,
             fps_script: None,
+            desk_script: None,
             pid: 42,
             monitor: 0,
             log_file: PathBuf::from(r"C:\Data\mpv_0.log"),
@@ -602,6 +617,21 @@ mod tests {
         assert!(args.contains(&"--script=C:/Data/fps_limit.lua".to_string()));
         assert!(args.contains(&"--script-opts-append=wallura-fps=24".to_string()));
         assert!(args.contains(&"--script-opts-append=wallura-hflip=yes".to_string()));
+    }
+
+    #[test]
+    fn desk_script_is_added_for_the_own_desktop() {
+        let mut opts = options();
+        opts.desk_script = Some(PathBuf::from("C:/Data/desk_1920x1080.lua"));
+        let args = base_args(&opts, true);
+        assert!(args.contains(&"--script=C:/Data/desk_1920x1080.lua".to_string()));
+        // Das Overlay braucht osd-level 1 (wallura.py:1878).
+        assert!(args.contains(&"--osd-level=1".to_string()));
+        // Ohne eigenen Desktop bleibt der Aufruf unverändert.
+        opts.desk_script = None;
+        assert!(!base_args(&opts, true)
+            .iter()
+            .any(|arg| arg.contains("desk_1920x1080")));
     }
 
     #[test]

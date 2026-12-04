@@ -4,11 +4,17 @@ Dieser Worker ist der einzige Server von Wallura. Er nimmt die Geräteliste alle
 PCs entgegen, verwaltet Wallura-Konten samt Bibliothek, lagert mitgenommene
 Wallpaper-Videos in R2 ein und stellt die Administration bereit.
 
-**Administrator ist ausschließlich das Konto `MorreTv`.** Die Entscheidung trifft
-allein der Server: Ohne gültiges Admin-Token antwortet jeder Admin-Endpunkt mit
-`401`. Es gibt keinen Endpunkt, der einem anderen Konto Adminrechte gibt, und der
-frühere Mechanismus „der erste Aufruf übernimmt die Übersicht“ (`/api/claim`) ist
-ersatzlos entfernt.
+**Administrator-Anmeldung gibt es nur für das Konto `MorreTv`.** Die Entscheidung
+trifft allein der Server: Ohne gültiges Admin-Token antwortet jeder Admin-Endpunkt
+mit `401`, und ein Token entsteht nur mit dem Passwort von `MorreTv`. Der frühere
+Mechanismus „der erste Aufruf übernimmt die Übersicht“ (`/api/claim`) ist ersatzlos
+entfernt.
+
+`MorreTv` kann jedem anderen Konto die Rolle `admin` oder `user` geben
+(`/api/admin/role`) und Premium setzen oder entziehen. `MorreTv` selbst ist dabei
+geschützt: Die Rolle lässt sich nicht entziehen, das Konto nicht sperren und nicht
+löschen. Ein `admin` hat alle Premium-Funktionen; die Admin-Anmeldung bleibt beim
+Besitzerkonto.
 
 ## Bindungen und Secrets
 
@@ -32,7 +38,7 @@ deinem PC erzeugen (Python 3, keine Zusatzpakete):
 python - <<'EOF'
 import getpass, hashlib, os
 pw = getpass.getpass("Admin-Passwort für MorreTv: ").encode("utf-8")
-rounds = 150_000
+rounds = 100_000
 salt = os.urandom(16)
 digest = hashlib.pbkdf2_hmac("sha256", pw, salt, rounds)
 print(f"pbkdf2-sha256${rounds}${salt.hex()}${digest.hex()}")
@@ -42,15 +48,18 @@ EOF
 Das Ergebnis sieht so aus (Beispiel, **ungültig**):
 
 ```
-pbkdf2-sha256$150000$00112233445566778899aabbccddeeff$<64 Hex-Zeichen>
+pbkdf2-sha256$100000$00112233445566778899aabbccddeeff$<64 Hex-Zeichen>
 ```
 
 Aufbau: `pbkdf2-sha256$<Runden>$<Salt-Hex>$<Hash-Hex>`.
 
-- 150 000 Runden entsprechen dem, was die App auch für Konten nutzt. Die Rundenzahl
-  steht im Hash; ein höherer Wert (z. B. 600 000) funktioniert, kostet aber bei jeder
-  Anmeldung CPU-Zeit im Worker. Der Hash muss nicht neu erzeugt werden, wenn die
-  Rundenzahl später erhöht wird – alte Hashes bleiben gültig.
+- **Höchstens 100 000 Runden.** Cloudflare lehnt PBKDF2 in Workers oberhalb von
+  100 000 Runden ab (`Pbkdf2 failed: iteration counts above 100000 are not
+  supported`) – auch bei der Passwortprüfung. `wrangler dev` und Tests zeigen den
+  Fehler nicht, nur die echte Produktion. Ein Hash mit mehr Runden lässt sich dort
+  nie prüfen.
+- Die Rundenzahl steht im Hash, ältere Hashes bleiben gültig, solange sie ≤ 100 000
+  Runden haben.
 - Argon2id wird bewusst nicht verwendet: In Cloudflare Workers gibt es dafür keine
   eingebaute Implementierung; eine WASM-Abhängigkeit wäre zusätzlicher Ballast und
   eine weitere Fehlerquelle. PBKDF2-HMAC-SHA256 über WebCrypto ist Standard und
@@ -73,7 +82,7 @@ npx wrangler secret put ADMIN_PASSWORD_HASH --name wallura-accounts
 committen):
 
 ```
-ADMIN_PASSWORD_HASH=pbkdf2-sha256$150000$...$...
+ADMIN_PASSWORD_HASH=pbkdf2-sha256$100000$...$...
 ```
 
 ## Deployen
@@ -130,6 +139,7 @@ Unterstriche, Bindestriche), also auch `Morre.Tv`, `morre_tv`, `MORRETV`.
 | GET | `/api/admin/accounts` | – | Geräteliste (PC, Plattform, Version, zuletzt gesehen, `premium`/`locked`) |
 | GET | `/api/admin/users` | – | Konten mit Premium, Sperre, Geräten |
 | POST | `/api/admin/premium` | `{"name":"…","premium":true}` | Premium setzen/entziehen |
+| POST | `/api/admin/role` | `{"name":"…","role":"admin"}` | Admin vergeben/entziehen (`user`) |
 | POST | `/api/admin/lock` | `{"name":"…","locked":true}` | Konto sperren/entsperren |
 | POST | `/api/admin/delete` | `{"name":"…"}` | Konto samt Sitzungen, Bibliothek und Dateien löschen |
 | POST | `/api/admin/password` | `{"name":"…","password":"…"}` | Passwort eines Kontos zurücksetzen |
@@ -137,9 +147,11 @@ Unterstriche, Bindestriche), also auch `Morre.Tv`, `morre_tv`, `MORRETV`.
 | POST | `/api/admin/tokens/revoke` | `{}` oder `{"sessions":true}` | alle Admin-Token (und optional alle Konto-Sitzungen) widerrufen |
 | POST | `/api/admin/password/self` | `{"old":"…","new":"…"}` | eigenes Admin-Passwort ändern |
 
-Premium und Sperre liegen in `flags` und gelten für jeden Namen – auch für Konten, die
-nur als Gerät gemeldet sind (die PC-App legt nicht zwingend ein Server-Konto an).
-`GET /api/status` liefert diesen Stand an die Clients.
+Premium, Sperre und Rolle liegen in `flags` und gelten für jeden Namen – auch für
+Konten, die nur als Gerät gemeldet sind (die PC-App legt nicht zwingend ein
+Server-Konto an). `GET /api/admin/accounts` listet jedes Konto, auch eines ohne
+gemeldetes Gerät. `GET /api/status` liefert diesen Stand an die Clients; ein
+`admin` gilt dort als Premium.
 
 `POST /api/admin/login` antwortet bei falschem Namen **und** falschem Passwort gleich
 (`401 {"error":"bad_credentials"}`), damit niemand Namen ausprobieren kann. Nur wenn
@@ -168,6 +180,11 @@ curl -s "$BASE/api/status?name=Mauro"
 `ADMIN_PASSWORD_HASH`; alle anderen Admin-Token werden dabei widerrufen, das
 benutzte bleibt gültig.
 
+**Passwort über das Secret zurücksetzen:** Wird `ADMIN_PASSWORD_HASH` neu gesetzt
+und meldet sich `MorreTv` mit diesem Passwort an, entfernt der Worker die alte
+Zeile `meta.admin_pw`. So gilt wieder das Secret, ohne dass jemand SQL ausführen
+muss.
+
 Wenn du wieder das Secret allein verwenden willst, die Zeile löschen und das Secret
 neu setzen:
 
@@ -192,9 +209,10 @@ npx wrangler d1 execute wallura-accounts --remote \
 
 - Geräteliste (`accounts`), Wallura-Konten (`users`), Sitzungen (`sessions`),
   Bibliotheken (`libraries`) und Dateien (`files`) bleiben erhalten.
-- Rollen in `users` werden beim Start auf `user` gesetzt; Adminrechte entstehen nur
-  durch eine Anmeldung als `MorreTv`. Ein Konto namens `admin` aus alten Daten ist
-  damit ein normales Konto.
+- Rollen liegen in `flags.role` und werden nicht mehr bei jedem Aufruf
+  zurückgesetzt. `MorreTv` ist unabhängig davon immer Administrator; ein Konto
+  namens `admin` aus alten Daten ist ein normales Konto, bis `MorreTv` ihm die
+  Rolle gibt.
 - `/api/claim` und der alte „Besitzer“-Token (`meta.owner`) sind entfernt. Clients,
   die noch mit dem alten `cloud_token` kommen, erhalten `401` und müssen sich einmal
   neu als `MorreTv` anmelden.

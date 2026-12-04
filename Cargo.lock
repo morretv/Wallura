@@ -1460,7 +1460,7 @@ dependencies = [
 
 [[package]]
 name = "wallura-core"
-version = "4.2.0"
+version = "4.2.1"
 dependencies = [
  "base64",
  "chrono",
@@ -1481,7 +1481,7 @@ dependencies = [
 
 [[package]]
 name = "wallura-dash"
-version = "4.2.0"
+version = "4.2.1"
 dependencies = [
  "axum",
  "base64",
@@ -1501,7 +1501,7 @@ dependencies = [
 
 [[package]]
 name = "wallura-win"
-version = "4.2.0"
+version = "4.2.1"
 dependencies = [
  "base64",
  "serde",

@@ -76,9 +76,98 @@ pub fn make_thumb(mpv: Option<&Path>, item: &Item, thumbs: &Path) -> Option<Path
     result
 }
 
+/// Standbild des eigenen Desktops für die Vorschau: Bilder werden direkt
+/// verkleinert, Videos und Links über mpv (wallura.py:1549-1581). Das Ergebnis
+/// liegt als JPEG im Datenordner und wird nur neu erzeugt, wenn sich die Quelle
+/// ändert.
+pub fn desk_preview(mpv: Option<&Path>, source: &str, root: &Path) -> Option<Vec<u8>> {
+    if source.trim().is_empty() {
+        return None;
+    }
+    let cache = root.join("desk_preview.jpg");
+    let meta = root.join("desk_preview.txt");
+    let lower = source.to_lowercase();
+    let is_image = [".jpg", ".jpeg", ".png", ".webp", ".bmp"]
+        .iter()
+        .any(|ext| lower.ends_with(ext));
+    let stamp = if is_image && !lower.starts_with("http") {
+        match std::fs::metadata(source) {
+            Ok(meta) => format!("{source}|{}.0", meta.len()),
+            Err(_) => format!("{source}|0"),
+        }
+    } else {
+        format!("{source}|still")
+    };
+    let up_to_date = std::fs::read_to_string(&meta)
+        .map(|text| text == stamp)
+        .unwrap_or(false)
+        && cache.exists();
+    if !up_to_date {
+        if is_image && !lower.starts_with("http") {
+            resize_to_size(Path::new(source), &cache, 960, 540).ok()?;
+        } else {
+            let mpv = mpv?;
+            let frame = extract_frame(mpv, source)?;
+            resize_to_size(&frame, &cache, 960, 540).ok()?;
+            let _ = std::fs::remove_file(&frame);
+        }
+        let _ = wallura_core::util::write_atomic(&meta, stamp.as_bytes());
+    }
+    std::fs::read(cache).ok()
+}
+
+/// Ersten brauchbaren Frame eines Videos/Links als JPEG in den Temp-Ordner
+/// ziehen (mpv, wie bei den Vorschaubildern).
+fn extract_frame(mpv: &Path, source: &str) -> Option<PathBuf> {
+    let outdir = std::env::temp_dir().join(format!("wallura-desk-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&outdir);
+    let _ = std::fs::create_dir_all(&outdir);
+    let mut child = Command::new(mpv)
+        .args([
+            "--no-config",
+            "--no-audio",
+            "--hwdec=no",
+            "--vo=image",
+            "--vo-image-format=jpg",
+        ])
+        .arg(format!("--vo-image-outdir={}", outdir.to_string_lossy()))
+        .args(["--start=10%", "--frames=1", "--no-terminal"])
+        .arg(source)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(45);
+    while std::time::Instant::now() < deadline {
+        if let Ok(Some(_)) = child.try_wait() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = child.kill();
+    let mut produced = None;
+    if let Ok(entries) = std::fs::read_dir(&outdir) {
+        for entry in entries.flatten() {
+            if entry.path().extension().and_then(|e| e.to_str()) == Some("jpg") {
+                produced = Some(entry.path());
+                break;
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&outdir);
+    produced.and_then(|path| {
+        let copy = std::env::temp_dir().join(format!("wallura-desk-frame-{}.jpg", std::process::id()));
+        std::fs::copy(&path, &copy).ok().map(|_| copy)
+    })
+}
+
 fn resize_to(source: &Path, target: &Path) -> Result<(), String> {
+    resize_to_size(source, target, THUMB_W, THUMB_H)
+}
+
+fn resize_to_size(source: &Path, target: &Path, width: u32, height: u32) -> Result<(), String> {
     let image = image::open(source).map_err(|e| e.to_string())?;
-    let fitted = image.resize_to_fill(THUMB_W, THUMB_H, image::imageops::FilterType::Triangle);
+    let fitted = image.resize_to_fill(width, height, image::imageops::FilterType::Triangle);
     let mut buffer = Vec::new();
     let rgb = fitted.to_rgb8();
     let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buffer, 85);

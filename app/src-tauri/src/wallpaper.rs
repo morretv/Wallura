@@ -208,11 +208,14 @@ impl Player {
         let mpv_exe = mpv.unwrap();
         let mut ok_targets = Vec::new();
         for &monitor in &targets {
-            if self
-                .instances
-                .get(&monitor)
-                .map(|i| i.id == item.id)
-                .unwrap_or(false)
+            // Der eigene Desktop wird bei jedem Anwenden neu gestartet, damit
+            // geänderter Hintergrund und neue Overlay-Einstellungen greifen.
+            if item.id != wallura_core::desk::DESK_ID
+                && self
+                    .instances
+                    .get(&monitor)
+                    .map(|i| i.id == item.id)
+                    .unwrap_or(false)
             {
                 ok_targets.push(monitor);
                 continue;
@@ -226,6 +229,19 @@ impl Player {
             let mut opts = MpvOptions::from_config(&cfg, pid, monitor, &item.src, log.clone());
             opts.ytdl_path = ytdlp.clone();
             opts.fps_script = mpv::write_fps_script(&paths.root);
+            // Eigener Desktop: Uhr, Datum und Text zeichnet das Lua-Overlay
+            // (wallura.py:1868-1878, 4702-4712).
+            if item.id == wallura_core::desk::DESK_ID {
+                let rect = monitors.get(monitor).map(|m| m.rect).unwrap_or_default();
+                opts.desk_script = wallura_core::desk::write_script(
+                    &paths.root,
+                    &cfg.desk,
+                    &cfg.widgets.clock_style,
+                    cfg.widgets.clock_24h,
+                    rect.width.max(1) as u32,
+                    rect.height.max(1) as u32,
+                );
+            }
             opts.paused = self.manual_pause || auto_pause(&cfg);
             let args = mpv::base_args(&opts, item.kind == "local");
             match MpvProcess::spawn(

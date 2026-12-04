@@ -906,11 +906,12 @@ pub async fn admin_action(
             emit(&app);
             Ok(())
         }
-        "premium" | "lock" | "delete" => {
+        "premium" | "role" | "lock" | "delete" => {
             let result = {
                 let mut inner = lock(&app);
                 match action.as_str() {
                     "premium" => inner.admin.set_premium(&name, value.unwrap_or(false)),
+                    "role" => inner.admin.set_role(&name, value.unwrap_or(false)),
                     "lock" => inner.admin.set_locked(&name, value.unwrap_or(false)),
                     _ => inner.admin.delete_account(&name),
                 }
@@ -951,6 +952,13 @@ fn finish_admin(
                         format!("„{name}“ ist jetzt Premium.")
                     } else {
                         format!("„{name}“ ist jetzt kein Premium.")
+                    }
+                }
+                "role" => {
+                    if value.unwrap_or(false) {
+                        format!("„{name}“ ist jetzt Administrator.")
+                    } else {
+                        format!("„{name}“ ist jetzt kein Administrator mehr.")
                     }
                 }
                 "lock" => {
@@ -1102,3 +1110,221 @@ pub fn install_update(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+
+// ------------------------------------------------------------------ Eigener Desktop
+
+/// Premium-Schranke wie `_require_premium` in 2.3.0 (Administratoren zählen mit).
+fn desk_allowed(inner: &crate::state::Inner) -> Result<(), String> {
+    if inner.is_premium() || inner.is_admin() {
+        Ok(())
+    } else {
+        Err("Der eigene Desktop ist nur mit Premium oder als Administrator verfügbar.".into())
+    }
+}
+
+/// Hintergrund des eigenen Desktops: eigene Datei/Link, sonst das eingebettete
+/// Motiv aus `desk_assets` (wallura.py:1538-1546).
+fn desk_source(inner: &crate::state::Inner) -> Option<String> {
+    let desk = &inner.cfg.desk;
+    let bg = desk.bg.trim();
+    if !bg.is_empty() && (wallura_core::desk::is_url(bg) || std::path::Path::new(bg).exists()) {
+        return Some(bg.to_string());
+    }
+    let file = wallura_core::desk::theme_file(&desk.theme);
+    let bytes = crate::desk_assets::theme(file)?;
+    let dir = inner.paths.root.join("desk");
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join(file);
+    let up_to_date = std::fs::read(&path)
+        .map(|existing| existing == bytes)
+        .unwrap_or(false);
+    if !up_to_date {
+        wallura_core::util::write_atomic(&path, bytes).ok()?;
+    }
+    Some(path.to_string_lossy().to_string())
+}
+
+/// Anzeigename des aktuellen Hintergrunds für die Zeile „Eigene Datei“.
+fn desk_label(inner: &crate::state::Inner) -> String {
+    let bg = inner.cfg.desk.bg.trim();
+    if bg.is_empty() {
+        let file = wallura_core::desk::theme_file(&inner.cfg.desk.theme);
+        return wallura_core::desk::theme_name(file)
+            .unwrap_or("Mitgeliefertes Motiv")
+            .to_string();
+    }
+    if let Some(item) = inner
+        .cfg
+        .items
+        .iter()
+        .find(|item| item.id != wallura_core::desk::DESK_ID && item.src == bg)
+    {
+        if !item.title.trim().is_empty() {
+            return item.title.clone();
+        }
+    }
+    std::path::Path::new(bg)
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().to_string())
+        .unwrap_or_else(|| bg.to_string())
+}
+
+/// Vorschaubild des Hintergrunds als data-URI (die WebView2 lädt keine Pfade).
+/// Läuft im Hintergrund, weil Videos erst einen Frame über mpv brauchen.
+#[tauri::command]
+pub async fn desk_background(app: AppHandle) -> Option<String> {
+    let (source, mpv, root) = {
+        let inner = lock(&app);
+        (
+            desk_source(&inner),
+            inner.mpv.clone(),
+            inner.paths.root.clone(),
+        )
+    };
+    let source = source?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = media::desk_preview(mpv.as_deref(), &source, &root)?;
+        Some(wallura_core::util::jpeg_data_uri(&bytes))
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Hintergrund setzen (leer = eigene Datei entfernen).
+#[tauri::command]
+pub fn desk_set_background(app: AppHandle, src: String) -> Result<(), String> {
+    let mut inner = lock(&app);
+    desk_allowed(&inner)?;
+    inner.cfg.desk.bg = src.trim().to_string();
+    inner.save();
+    let running = inner
+        .cfg
+        .assign
+        .values()
+        .any(|id| id == wallura_core::desk::DESK_ID);
+    let label = desk_label(&inner);
+    inner.set_status(if inner.cfg.desk.bg.is_empty() {
+        format!("Eigene Datei entfernt – „{label}“ ist wieder der Hintergrund.")
+    } else if running {
+        format!("Hintergrund „{label}“ gewählt – zum Übernehmen erneut „Desktop anwenden“.")
+    } else {
+        format!("„{label}“ als Hintergrund gewählt – „Desktop anwenden“ startet ihn.")
+    });
+    drop(inner);
+    emit(&app);
+    Ok(())
+}
+
+/// Datei-Dialog für den Hintergrund (wallura.py:4511-4521).
+#[tauri::command]
+pub async fn desk_pick_background(app: AppHandle) -> Result<(), String> {
+    desk_allowed(&lock(&app))?;
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("Hintergrund für deinen Desktop wählen")
+        .add_filter(
+            "Videos & Bilder",
+            &[
+                "mp4", "webm", "mkv", "mov", "avi", "m4v", "gif", "jpg", "jpeg", "png", "webp",
+                "bmp",
+            ],
+        )
+        .add_filter("Alle Dateien", &["*"])
+        .blocking_pick_file();
+    let Some(path) = picked else {
+        return Ok(());
+    };
+    desk_set_background(app, path.to_string())
+}
+
+/// Eigenen Desktop anwenden: Eintrag `desk` anlegen/aktualisieren und starten
+/// (wallura.py:4702-4712). Das Overlay-Skript setzt der Wallpaper-Thread.
+#[tauri::command]
+pub fn desk_apply(app: AppHandle) -> Result<(), String> {
+    let id = wallura_core::desk::DESK_ID.to_string();
+    {
+        let mut inner = lock(&app);
+        desk_allowed(&inner)?;
+        let source = desk_source(&inner).ok_or_else(|| {
+            "Kein Hintergrund gefunden – bitte ein Motiv oder eine Datei wählen.".to_string()
+        })?;
+        let kind = wallura_core::library::detect_kind(&source).to_string();
+        if let Some(item) = inner.cfg.items.iter_mut().find(|item| item.id == id) {
+            item.src = source;
+            item.kind = kind;
+            item.title = "Mein Desktop".into();
+        } else {
+            let mut item = Item::new_local(&source);
+            item.id = id.clone();
+            item.kind = kind;
+            item.title = "Mein Desktop".into();
+            inner.cfg.items.push(item);
+        }
+        inner.save();
+        inner.set_status("Eigener Desktop wird angewendet …");
+        inner.send(WallpaperCmd::Apply { id: id.clone(), all: true });
+    }
+    emit(&app);
+    let handle = app.clone();
+    std::thread::spawn(move || remake_one(&handle, wallura_core::desk::DESK_ID));
+    Ok(())
+}
+
+/// Vorschau als 1920×1080-PNG aus der Oberfläche übernehmen und als Wallpaper
+/// in der Bibliothek ablegen (wallura.py:4722-4751).
+#[tauri::command]
+pub fn desk_export(app: AppHandle, png: String) -> Result<(), String> {
+    desk_allowed(&lock(&app))?;
+    let bytes = wallura_core::util::decode_data_uri(&png)
+        .ok_or_else(|| "Das Bild konnte nicht gelesen werden.".to_string())?;
+    if !bytes.starts_with(b"\x89PNG") {
+        return Err("Das Bild ist keine PNG-Datei.".into());
+    }
+    let title = format!(
+        "Mein Desktop {}",
+        chrono::Local::now().format("%d.%m. %H-%M")
+    );
+    let mut inner = lock(&app);
+    let downloads = inner.paths.downloads();
+    std::fs::create_dir_all(&downloads).map_err(|e| e.to_string())?;
+    let path = downloads.join(format!("{title}.png"));
+    wallura_core::util::write_atomic(&path, &bytes).map_err(|e| e.to_string())?;
+    let mut item = Item::new_local(&path.to_string_lossy());
+    item.title = title.clone();
+    let item_id = item.id.clone();
+    inner.cfg.items.push(item);
+    inner.save();
+    inner.set_status(format!(
+        "Wallpaper „{title}“ gespeichert – es liegt jetzt in der Bibliothek."
+    ));
+    drop(inner);
+    emit(&app);
+    let handle = app.clone();
+    std::thread::spawn(move || remake_one(&handle, &item_id));
+    Ok(())
+}
+
+/// Eigenen Desktop beenden (wallura.py:4714-4721).
+#[tauri::command]
+pub fn desk_stop(app: AppHandle) -> Result<(), String> {
+    let mut inner = lock(&app);
+    let desk_id = wallura_core::desk::DESK_ID;
+    inner.cfg.assign.retain(|_, id| id != desk_id);
+    inner.save();
+    let mut remaining: Vec<String> = Vec::new();
+    for id in inner.cfg.assign.values() {
+        if !remaining.contains(id) {
+            remaining.push(id.clone());
+        }
+    }
+    inner.send(WallpaperCmd::StopAll);
+    for id in remaining {
+        inner.send(WallpaperCmd::Apply { id, all: false });
+    }
+    inner.set_status("Eigener Desktop beendet.");
+    drop(inner);
+    emit(&app);
+    Ok(())
+}

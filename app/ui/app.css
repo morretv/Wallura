@@ -310,6 +310,33 @@ h1 { font-size: var(--font-size-page); font-weight: 700; margin: 0; }
 }
 .theme-card.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 
+/* Eigener Desktop: Vorschau, eigene Datei und Aktionen (2.3.0, 4586-4697). */
+.desk-preview {
+  position: relative; margin: 4px 20px 18px; border-radius: 14px; overflow: hidden;
+  border: 1px solid var(--border); background: #0a0c12;
+}
+.desk-preview canvas { display: block; width: 100%; height: auto; }
+.desk-preview-note {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-size: var(--font-size-small); color: var(--muted);
+}
+.desk-actions { display: flex; align-items: center; gap: 8px; padding: 4px 2px 8px; }
+.desk-tip { font-size: var(--font-size-small); color: var(--muted); margin: 0 2px 12px; line-height: 1.45; }
+.picker-dialog { width: 720px; }
+.picker-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px;
+  max-height: 52vh; overflow-y: auto; padding: 2px 2px 8px;
+}
+.picker-card {
+  display: block; text-align: left; color: var(--text); font: inherit; cursor: pointer;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 6px;
+}
+.picker-card:hover { border-color: var(--accent); }
+.picker-title {
+  font-size: var(--font-size-caption); margin-top: 6px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
 /* ------------------------------------------------------------------ Player-Leiste */
 .player {
   margin-top: 12px; background: var(--surface); border-radius: var(--card-radius);

@@ -110,6 +110,14 @@ pub fn new_id() -> String {
 
 /// JPEG-Bytes als data-URI. Die WebView2 lädt keine beliebigen Dateipfade,
 /// deshalb gehen Vorschaubilder als data-URI an die Oberfläche.
+/// `data:image/png;base64,...` wieder in Bytes verwandeln (Gegenstück zu
+/// [`jpeg_data_uri`], für das gespeicherte Desk-Wallpaper aus der Oberfläche).
+pub fn decode_data_uri(uri: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+    let (_, payload) = uri.split_once(",")?;
+    base64::engine::general_purpose::STANDARD.decode(payload).ok()
+}
+
 pub fn jpeg_data_uri(bytes: &[u8]) -> String {
     use base64::Engine;
     format!(
