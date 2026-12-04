@@ -1163,13 +1163,14 @@ pub fn desk_set_background(app: AppHandle, src: String) -> Result<(), String> {
         .values()
         .any(|id| id == wallura_core::desk::DESK_ID);
     let label = desk_label(&inner);
-    inner.set_status(if inner.cfg.desk.bg.is_empty() {
+    let message = if inner.cfg.desk.bg.is_empty() {
         format!("Eigene Datei entfernt – „{label}“ ist wieder der Hintergrund.")
     } else if running {
         format!("Hintergrund „{label}“ gewählt – zum Übernehmen erneut „Desktop anwenden“.")
     } else {
         format!("„{label}“ als Hintergrund gewählt – „Desktop anwenden“ startet ihn.")
-    });
+    };
+    inner.set_status(message);
     drop(inner);
     emit(&app);
     Ok(())
