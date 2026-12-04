@@ -7,7 +7,6 @@ use std::time::Duration;
 use image::ImageEncoder;
 use serde_json::Value;
 use wallura_core::library::Item;
-use wallura_core::USER_AGENT;
 use wallura_win as win;
 
 /// 480×270, JPEG-Qualität 85 (wallura.py:1063-1066).
@@ -158,22 +157,12 @@ fn urlencoding(text: &str) -> String {
 }
 
 pub fn http_get(url: &str, timeout: u64) -> Result<String, String> {
-    let agent = ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(timeout))
-        .user_agent(USER_AGENT)
-        .build();
-    match agent.get(url).call() {
-        Ok(response) => response.into_string().map_err(|e| e.to_string()),
-        Err(err) => Err(err.to_string()),
-    }
+    wallura_core::http::get_text(url, timeout)
 }
 
 /// Lädt eine Miniatur herunter und legt sie als `<id>.jpg` ab.
 pub fn download_thumb(url: &str, target: &Path) -> bool {
-    let agent = ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(30))
-        .user_agent(USER_AGENT)
-        .build();
+    let agent = wallura_core::http::agent_secs(30);
     let Ok(response) = agent.get(url).call() else {
         return false;
     };

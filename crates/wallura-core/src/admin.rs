@@ -4,8 +4,6 @@
 //! Übertragen wird nur über HTTPS mit Zertifikatsprüfung (rustls in `ureq`);
 //! es gibt bewusst keinen Schalter, der die Prüfung abschaltet.
 
-use std::time::Duration;
-
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -19,8 +17,11 @@ const TIMEOUT_SECS: u64 = 20;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdminError {
+    /// Was der Nutzer im Dialog sieht (Deutsch, ohne Technik).
     pub text: String,
     pub status: u16,
+    /// Nur für `error.log` – nie im Dialog anzeigen.
+    pub detail: Option<String>,
 }
 
 impl AdminError {
@@ -28,7 +29,23 @@ impl AdminError {
         Self {
             text: text.into(),
             status,
+            detail: None,
         }
+    }
+
+    fn with_detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+
+    /// Technische Zeile für `error.log`.
+    pub fn log_line(&self) -> String {
+        let mut line = format!("HTTP {}: {}", self.status, self.text);
+        if let Some(detail) = &self.detail {
+            line.push_str(" – ");
+            line.push_str(detail);
+        }
+        line
     }
 }
 
@@ -103,14 +120,6 @@ impl AdminClient {
         self.token.clear();
     }
 
-    fn agent(timeout_secs: u64) -> ureq::Agent {
-        ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(timeout_secs))
-            .timeout_read(Duration::from_secs(timeout_secs))
-            .timeout_write(Duration::from_secs(timeout_secs))
-            .build()
-    }
-
     /// `_request` (wallura_admin.py:199-237).
     fn request(
         &mut self,
@@ -127,7 +136,8 @@ impl AdminClient {
             ));
         }
         let url = format!("{}{}", self.base_url, path);
-        let agent = Self::agent(timeout_secs);
+        // Der einzige TLS-Weg der App (rustls + System-Zertifikate).
+        let agent = crate::http::agent_secs(timeout_secs);
         let mut request = match method.unwrap_or(if payload.is_some() { "POST" } else { "GET" }) {
             "POST" => agent.post(&url),
             "PUT" => agent.put(&url),
@@ -143,8 +153,10 @@ impl AdminClient {
         }
         let result = match &payload {
             Some(body) => {
-                let text = serde_json::to_string(body)
-                    .map_err(|err| AdminError::new(format!("Server nicht erreichbar ({err})."), 0))?;
+                let text = serde_json::to_string(body).map_err(|err| {
+                    AdminError::new(crate::http::FRIENDLY, 0)
+                        .with_detail(format!("Anfrage ließ sich nicht als JSON schreiben: {err}"))
+                })?;
                 request
                     .set("Content-Type", "application/json")
                     .send_string(&text)
@@ -168,13 +180,14 @@ impl AdminClient {
                 return Err(AdminError::new(
                     error_text_retry(code, &code_text, auth, retry),
                     code,
-                ));
+                )
+                .with_detail(format!("HTTP {code} bei {url}: {body}")));
             }
             Err(err) => {
-                return Err(AdminError::new(
-                    format!("Server nicht erreichbar ({err})."),
-                    0,
-                ))
+                // Der Nutzer liest einen verständlichen Satz, die Technik
+                // landet in `error.log` (siehe commands::admin_login).
+                return Err(AdminError::new(crate::http::FRIENDLY, 0)
+                    .with_detail(format!("{} bei {url}", crate::http::describe(&err))));
             }
         };
         let raw = response.into_string().unwrap_or_default();
@@ -380,6 +393,7 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
+    use std::time::Duration;
 
     /// Winziger HTTP-Server für einen Aufruf; liefert (Basis-URL, Anfrage).
     fn serve(status_line: &'static str, body: &'static str) -> (String, std::thread::JoinHandle<String>) {
@@ -555,10 +569,28 @@ mod tests {
     }
 
     #[test]
-    fn connection_errors_get_german_text() {
+    fn connection_errors_get_german_text_and_a_log_detail() {
         let client = AdminClient::new("http://127.0.0.1:1");
         let error = client.status("Mauro", "PC").unwrap_err();
-        assert!(error.text.starts_with("Server nicht erreichbar ("), "{}", error.text);
-        assert!(error.text.ends_with(")."), "{}", error.text);
+        // Der Dialog zeigt nur den verständlichen Satz …
+        assert_eq!(error.text, crate::http::FRIENDLY);
+        assert!(!error.text.contains("http://"));
+        assert!(!error.text.contains("TLS"));
+        // … die Technik steht im Detail für `error.log`.
+        assert!(error.detail.is_some(), "Detail fehlt");
+        assert!(error.log_line().contains("/api/status"));
+    }
+
+    /// Der 4.0.0-Fehler („no TLS backend is configured“) darf im Dialog nie
+    /// wieder auftauchen – auch nicht als technischer Anhang.
+    #[test]
+    fn tls_backend_errors_never_reach_the_dialog() {
+        let error = AdminError::new(
+            crate::http::FRIENDLY,
+            0,
+        )
+        .with_detail("cannot make HTTPS request because no TLS backend is configured");
+        assert_eq!(error.text, crate::http::FRIENDLY);
+        assert!(error.log_line().contains("TLS backend"));
     }
 }

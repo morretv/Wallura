@@ -3,6 +3,7 @@
 //! Wallura – Rust/Tauri-Fassung von 2.3.0.
 
 mod commands;
+mod icons;
 mod media;
 mod state;
 mod wallpaper;
@@ -41,6 +42,8 @@ fn main() {
         .setup(move |app| {
             wallpaper::start(app.handle().clone());
             build_tray(app.handle())?;
+            // Symbol in der Größe, die die aktuelle Skalierung braucht.
+            icons::refresh(app.handle());
             if !minimized {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.show();
@@ -111,7 +114,20 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         app,
         &[&open, &login, &pause, &next, &favorite, &random, &stop, &separator, &quit],
     )?;
-    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/128x128.png"))?;
+    // 2.3.0 färbt das Symbol nach `cfg["icon"]` und zeichnet es in jeder
+    // Größe neu (make_icon); hier kommen die fertigen Größen aus
+    // tools/make_icons.py – passend zur Skalierung des Hauptbildschirms.
+    let style = app
+        .try_state::<AppState>()
+        .map(|state| state.inner.lock().unwrap().cfg.icon.clone())
+        .unwrap_or_else(|| "Blau".to_string());
+    let scale = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|monitor| monitor.scale_factor())
+        .unwrap_or(1.0);
+    let icon = icons::image(&style, scale);
     TrayIconBuilder::with_id("main")
         .icon(icon)
         .tooltip("Wallura")

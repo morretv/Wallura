@@ -2,6 +2,16 @@
 
 * { box-sizing: border-box; }
 
+/* Scharfe Schrift: Kerning und echte Schnitte statt synthetischer.
+   WebView2 bringt die Segoe-UI-Schnitte mit; font-synthesis: none verhindert
+   künstlich gefettete/kursive Ersatzformen, text-rendering schaltet Kerning
+   und Ligaturen ein. Schriftgrößen bleiben unverändert (tokens.css). */
+html {
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+}
+
 html, body {
   margin: 0;
   height: 100%;
@@ -11,9 +21,23 @@ html, body {
   font-size: var(--font-size-base);
   overflow: hidden;
   user-select: none;
+  font-synthesis: none;
+}
+
+/* Tastaturbedienung: sichtbarer Fokus in der Akzentfarbe, 2 px, 2 px Abstand.
+   Mausklicks zeigen keinen Ring (nur :focus-visible). */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 button, input, select { font-family: inherit; }
+
+/* Ziffern gleich breit, damit Uhrzeiten, Prozente und Zähler nicht zappeln. */
+.version, .pill, .badge-premium, .badge-locked,
+.player .volume span, input[type="number"] {
+  font-variant-numeric: tabular-nums;
+}
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
@@ -36,12 +60,9 @@ button, input, select { font-family: inherit; }
   min-height: 0;
 }
 .brand { display: flex; align-items: center; gap: 12px; padding: 0 18px 18px; }
-.logo {
-  width: 40px; height: 40px; border-radius: 12px;
-  background: linear-gradient(145deg, var(--accent), var(--accent-dim));
-  display: grid; place-items: center;
-  color: var(--on-accent); font-weight: 700; font-size: 19px;
-}
+/* Symbol wie in 2.3.0 (make_icon): 40×40 aus 80 px, damit es auch bei
+   150/175 % scharf bleibt. */
+.logo { width: 40px; height: 40px; display: block; flex: none; }
 .brand-name { font-size: 22px; font-weight: 700; line-height: 1.1; }
 .brand-sub { font-size: var(--font-size-caption); font-weight: 700; color: var(--muted); letter-spacing: .06em; margin-top: 2px; }
 
@@ -53,9 +74,10 @@ button, input, select { font-family: inherit; }
   background: transparent; color: var(--muted);
   font-size: var(--font-size-nav); font-weight: 700;
   border: 0; width: calc(100% - 24px); text-align: left; cursor: pointer;
+  transition: background-color .16s ease, color .16s ease;
 }
 .nav-btn:hover { background: var(--surface-2); }
-.nav-btn .rail { width: 3px; height: 22px; border-radius: 2px; background: transparent; }
+.nav-btn .rail { width: 3px; height: 22px; border-radius: 2px; background: transparent; transition: background-color .18s ease; }
 .nav-btn.active { background: var(--surface-2); color: var(--text); }
 .nav-btn.active .rail { background: var(--accent); }
 
@@ -87,6 +109,7 @@ button, input, select { font-family: inherit; }
 .monitor-tile {
   border: 1px solid var(--border); border-radius: 6px; background: var(--surface);
   color: var(--muted); font-size: var(--font-size-tiny); padding: 4px 6px; cursor: pointer;
+  transition: border-color .16s ease, color .16s ease, background-color .16s ease;
 }
 .monitor-tile.active { border-color: var(--accent); color: var(--accent); }
 .monitor-hint { font-size: 13px; font-weight: 700; margin: 2px 0; }
@@ -109,7 +132,14 @@ button, input, select { font-family: inherit; }
 .hidden { display: none !important; }
 
 .pages { flex: 1; min-height: 0; position: relative; margin-top: 12px; }
-.page { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; padding-right: 10px; display: none; }
+/* scrollbar-gutter hält den Platz für die Bildlaufleiste frei: Beim Füllen der
+   Bibliothek springt der Inhalt nicht mehr um 8 px. Die Spaltenzahl bleibt
+   dabei gleich (geprüft bei 1120, 1280, 1366, 1440, 1600, 1920, 2560, 3440 px). */
+.page {
+  position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden;
+  padding-right: 10px; display: none;
+  scrollbar-gutter: stable; overscroll-behavior: contain;
+}
 .page.active { display: block; }
 
 /* ------------------------------------------------------------------ Knöpfe */
@@ -118,6 +148,8 @@ button, input, select { font-family: inherit; }
   border: 1px solid transparent; background: var(--surface-2); color: var(--text);
   font-size: var(--font-size-base); cursor: pointer; white-space: nowrap;
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  transition: background-color .16s ease, border-color .16s ease,
+              color .16s ease, opacity .16s ease;
 }
 .btn:hover { background: var(--border); }
 .btn.primary { background: var(--accent); color: var(--on-accent); font-weight: 700; }
@@ -137,9 +169,16 @@ input[type="text"], input[type="password"], input[type="number"], select {
   background: var(--surface-2); color: var(--text);
   border: 1px solid var(--border); padding: 0 10px;
   font-size: var(--font-size-base); outline: none;
+  transition: border-color .16s ease, background-color .16s ease;
 }
 input::placeholder { color: var(--muted); }
 input:focus, select:focus { border-color: var(--accent-dim); }
+/* Die Regel oben nimmt den Standardring weg; für die Tastatur kommt er hier
+   zurück (sonst wäre ein Eingabefeld ohne sichtbaren Fokus). */
+input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 select { border-radius: var(--menu-radius); width: 210px; padding-right: 6px; }
 select option { background: var(--surface-2); color: var(--text); }
 
@@ -155,6 +194,7 @@ h1 { font-size: var(--font-size-page); font-weight: 700; margin: 0; }
 .segment button {
   border: 0; background: var(--surface); color: var(--text);
   font-size: 12px; padding: 0 12px; cursor: pointer;
+  transition: background-color .16s ease, color .16s ease;
 }
 .segment button:hover { background: var(--surface-2); }
 .segment button.active { background: var(--accent-dim); color: var(--on-accent); }
@@ -169,6 +209,7 @@ h1 { font-size: var(--font-size-page); font-weight: 700; margin: 0; }
 .card {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--card-radius);
   padding: 12px;
+  transition: border-color .16s ease, background-color .16s ease;
 }
 .card:hover { border-color: var(--accent-dim); }
 .card.active { background: #0c1f28; border-color: var(--accent-dim); }
@@ -238,6 +279,8 @@ h1 { font-size: var(--font-size-page); font-weight: 700; margin: 0; }
 }
 .switch input:checked + .track { background: var(--accent); }
 .switch input:checked + .track::after { transform: translateX(22px); }
+/* Der Schalter selbst ist unsichtbar – der Fokusring gehört auf die Spur. */
+.switch input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .list-row {
   display: flex; align-items: center; gap: 8px;
@@ -287,6 +330,7 @@ input[type="range"] {
   -webkit-appearance: none; appearance: none; width: 100px; height: 4px;
   background: var(--border); border-radius: 2px; outline: none;
 }
+input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none; appearance: none; width: 14px; height: 14px;
   border-radius: 50%; background: var(--accent); cursor: pointer;
@@ -296,12 +340,16 @@ input[type="range"]::-webkit-slider-thumb {
 .overlay {
   position: fixed; inset: 0; background: rgba(4, 6, 10, .62);
   display: flex; align-items: center; justify-content: center; z-index: 50;
+  animation: overlay-in .18s ease-out;
 }
 .dialog {
   width: 460px; max-width: calc(100vw - 40px); max-height: calc(100vh - 60px);
   overflow-y: auto; background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--card-radius); padding: 22px;
+  scrollbar-gutter: stable;
+  animation: dialog-in .18s ease-out;
 }
+.dialog-logo { width: 38px; height: 38px; display: block; margin-bottom: 10px; }
 .dialog h2 { font-size: var(--font-size-title); margin: 0 0 4px; }
 .dialog .sub { font-size: var(--font-size-small); color: var(--muted); line-height: 1.45; margin: 0 0 14px; }
 .dialog label.field { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
@@ -320,5 +368,51 @@ input[type="range"]::-webkit-slider-thumb {
   max-width: 320px; background: var(--surface-2); border: 1px solid var(--border);
   border-radius: 14px; padding: 12px 14px; font-size: 12px; line-height: 1.4;
   box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
+  animation: toast-in .18s ease-out;
 }
 .toast.error { border-color: #5a2a2e; color: var(--danger-text); }
+
+/* Lange Wörter umbrechen, statt aus der Karte zu laufen (nur Ausnahmefall:
+   normale Texte brechen wie bisher). */
+.row .desc, .section-note, .monitor-text, .dialog .sub, .dialog .notice,
+.empty p, .cloud-status, .list-row .meta {
+  overflow-wrap: break-word;
+}
+
+/* ------------------------------------------------------------------ Bewegung */
+/* 150–200 ms, nur Farbe/Deckkraft/2 px Verschiebung. Kein Layout, keine
+   Abstände: dieselben Kästen, dieselben Positionen. */
+@keyframes overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes dialog-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Handy-Dashboard (Punkt 5): Kopplungscode und QR-Bild */
+.dash-pair { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 0 2px 8px; }
+.dash-pair:empty { display: none; }
+.dash-code {
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 28px;
+  letter-spacing: 6px;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+.dash-qr svg { width: 150px; height: 150px; display: block; border-radius: 8px; }
+.dash-devices, .dash-actions { padding: 0 2px 6px; }

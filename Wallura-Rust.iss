@@ -5,7 +5,7 @@
 ; Erwartet die fertige App unter dist\rust\ (Wallura.exe, optional tools\).
 
 #ifndef AppVer
-  #define AppVer "4.0.0"
+  #define AppVer "4.1.0"
 #endif
 
 [Setup]
@@ -24,7 +24,8 @@ OutputBaseFilename=Wallura-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-SetupIconFile=app\src-tauri\icons\icon.ico
+; Mehrgrößige ICO aus 2.3.0 (16–256 px), erzeugt von tools\make_icons.py.
+SetupIconFile=assets\icons\wallura.ico
 UninstallDisplayIcon={app}\Wallura.exe
 ArchitecturesInstallIn64BitMode=x64compatible
 
@@ -49,8 +50,8 @@ Source: "tools\*"; DestDir: "{app}\tools"; Flags: ignoreversion recursesubdirs c
 #endif
 
 [Icons]
-Name: "{autoprograms}\Wallura"; Filename: "{app}\Wallura.exe"
-Name: "{autodesktop}\Wallura"; Filename: "{app}\Wallura.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Wallura"; Filename: "{app}\Wallura.exe"; IconFilename: "{app}\Wallura.exe"
+Name: "{autodesktop}\Wallura"; Filename: "{app}\Wallura.exe"; IconFilename: "{app}\Wallura.exe"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Wallura"; ValueData: """{app}\Wallura.exe"" --minimized"; Flags: uninsdeletevalue; Tasks: autostart

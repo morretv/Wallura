@@ -186,7 +186,107 @@ Erwartetes Ergebnis: alle Zeilen `OK`, am Ende `ALLES GRÜN`. Bei `401` prüfe
 das Passwort, bei `503` fehlt `ADMIN_PASSWORD_HASH` auf dem Server, bei `429`
 war die Bremse nach zu vielen Fehlversuchen aktiv (15 Minuten warten).
 
-## 7. Restrisiko (ehrlich)
+## 7. HTTPS in 4.0.0: alle Stellen, Ursache, Fix
+
+### 7.1 Der Fehler
+
+Beim Klick auf „Anmelden“ im Dialog „Als Administrator anmelden“ stand:
+
+```
+Server nicht erreichbar (https://wallura-konten-1jomkz.freebuff.site/api/admin/login:
+Unknown Scheme: cannot make HTTPS request because no TLS backend is configured).
+```
+
+### 7.2 Ursache (belegt, nicht geraten)
+
+`ureq` war mit `default-features = false` und nur dem Feature `native-tls`
+eingebunden. Das Feature `native-tls` allein baut **keinen** Verbinder; ohne
+`.tls_config(...)` oder `.tls_connector(...)` setzt `ureq` den internen
+Platzhalter `NoTlsConfig` ein. Genau dort entsteht die Meldung
+(`ureq-2.12.1/src/lib.rs:413-430`, `default_tls_config()`):
+
+```rust
+#[cfg(not(feature = "tls"))]
+pub(crate) fn default_tls_config() -> Arc<dyn TlsConnector> {
+    struct NoTlsConfig;
+    // … connect() liefert ErrorKind::UnknownScheme mit genau diesem Text
+}
+```
+
+Der Server war nie das Problem: `GET /api/health` antwortet `200`, und mit
+dem neuen Client läuft `POST /api/admin/login` bis zur Passwortprüfung.
+
+### 7.3 Fix
+
+Ein gemeinsamer Client in `crates/wallura-core/src/http.rs`:
+
+- rustls (Feature `tls` bei `ureq`) – damit ist der Platzhalter weg,
+- Zertifikatsprüfung über `rustls-platform-verifier`, also den
+  **Windows-Zertifikatsspeicher** (Unternehmens-, Proxy- und Root-Zertifikate
+  eingeschlossen), unter Linux den System-Speicher,
+- ein Abschalten der Prüfung gibt es nicht,
+- einheitliche Zeitlimits (20 s, Downloads 30–180 s) und `User-Agent`.
+
+### 7.4 Alle Stellen, die HTTPS benutzen
+
+Alle holen ihren Client aus `wallura_core::http` – keine Ausnahme:
+
+| Nr. | Stelle | Datei | Ziel |
+| --- | --- | --- | --- |
+| 1 | Admin-Anmeldung | `admin.rs` `login` | `POST {CLOUD_URL}/api/admin/login` |
+| 2 | Token prüfen | `admin.rs` `check` | `/api/admin/me` |
+| 3 | Abmelden/Widerruf | `admin.rs` `logout` | `/api/admin/logout` |
+| 4 | Konten-Übersicht | `admin.rs` `accounts`, `users` | `/api/admin/accounts`, `/api/admin/users` |
+| 5 | Premium/Sperre/Löschen/Passwort/Gerät/Tokens | `admin.rs` `set_premium`, `set_locked`, `delete_account`, `reset_password`, `remove_device`, `revoke_tokens`, `change_password` | `/api/admin/…` |
+| 6 | Konten- und Premium-Abgleich | `admin.rs` `status` | `/api/status?name=…&device=…` |
+| 7 | Updater (Suche) | `update.rs` `check` | `https://api.github.com/repos/MorreTv/Wallura/releases/latest` |
+| 8 | Updater (Download) | `update.rs` `download` | `browser_download_url` des Release |
+| 9 | Werkzeuge | `tools.rs` `install_ytdlp` | `https://github.com/yt-dlp/…/yt-dlp.exe` |
+| 10 | Link-Metadaten | `media.rs` `fetch_meta` | `https://www.youtube.com/oembed` |
+| 11 | Vorschaubild eines Links | `media.rs` `download_thumb` | `https://img.youtube.com/…` |
+| 12 | Direkter Medien-Download | `commands.rs` `direct_download` | beliebige `https://`-Quelle |
+
+Ohne HTTPS läuft nur der lokale Kopplungs-Server des Handy-Dashboards (siehe
+`docs/HANDY-DASHBOARD.md`); er ist standardmäßig aus und hört nur im lokalen
+Netz.
+
+### 7.5 Damit es nicht wieder passiert
+
+1. **`cargo test`** enthält `http::tests::production_client_speaks_https`: eine
+echte HTTPS-Anfrage mit dem Produktions-Client. Fehlt das TLS-Rückende,
+scheitert der Test sofort mit „no TLS backend is configured“.
+2. **Selbsttest** `cargo run -p wallura-core --bin wallura-selftest` prüft zwei
+Ziele: den Konten-Server (`/api/health`) und GitHub (Updater). Rückgabewert 1
+bei jedem Fehler. Der Release-Workflow ruft ihn **vor** dem Bauen auf; ist er
+rot, gibt es kein Release.
+3. **Fehlermeldungen:** Im Dialog steht nur „Der Server ist nicht erreichbar.
+Prüfe deine Internetverbindung.“ Die technische Zeile (HTTP-Status, Hostname,
+TLS-Fehler) landet in `%APPDATA%\Wallura\error.log` – geschrieben von
+`commands::admin_login`, `admin_accounts` und `finish_admin` über
+`wallura_core::http::log_error`.
+
+### 7.6 Prüfungen in dieser Umgebung
+
+```
+cargo test -p wallura-core
+    71 Tests grün, darunter der echte HTTPS-Test
+
+cargo run -p wallura-core --bin wallura-selftest
+    OK  Konten-Server: HTTPS 200 (https://wallura-konten-1jomkz.freebuff.site/api/health)
+    OK  GitHub (Updater): HTTPS 200 (https://api.github.com/repos/MorreTv/Wallura/releases/latest)
+    ALLES GRÜN
+```
+
+Nicht geprüft: die Anmeldung als `MorreTv` mit dem echten Passwort (ich habe es
+nicht) und der Windows-Build. Dafür ist `tools/admin_selftest.ps1` da:
+
+```powershell
+$env:WALLURA_ADMIN_PASSWORD = "<Passwort von MorreTv>"
+$env:WALLURA_ADMIN_BASE = "https://wallura-konten-1jomkz.freebuff.site"
+powershell -ExecutionPolicy Bypass -File tools\admin_selftest.ps1
+```
+
+## 8. Restrisiko (ehrlich)
 
 Wallura ist Open Source, der Client läuft auf fremden PCs. Wer den Client
 manipuliert, kann sich eine Admin-Oberfläche selbst bauen – das lässt sich

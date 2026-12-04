@@ -8,7 +8,7 @@ on:
       version:
         description: "Version ohne v, z. B. 4.0.0"
         required: true
-        default: "4.0.0"
+        default: "4.1.0"
   push:
     tags: ["v4.*"]
 
@@ -28,6 +28,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ". -> target\napp/src-tauri -> target"
+
+      # rustls/ring braucht unter Windows NASM. Ohne den Schritt bricht der
+      # Build mit „nasm not found“ ab – windows-latest hat NASM nicht sicher.
+      - name: NASM bereitstellen
+        shell: pwsh
+        run: |
+          if (-not (Get-Command nasm -ErrorAction SilentlyContinue)) {
+            choco install nasm -y --no-progress
+            "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          }
 
       - name: Version bestimmen
         shell: pwsh
@@ -53,6 +63,11 @@ jobs:
 
       - name: Tests
         run: cargo test -p wallura-core
+
+      # Bricht ab, wenn HTTPS nicht funktioniert (TLS-Rückende, Zertifikate,
+      # Server, GitHub). Der Fehler aus 4.0.0 wäre hier aufgefallen.
+      - name: HTTPS-Selbsttest
+        run: cargo run -p wallura-core --bin wallura-selftest
 
       - name: Release bauen
         run: cargo build --release --manifest-path app/src-tauri/Cargo.toml
@@ -91,6 +106,11 @@ jobs:
 
             - Bibliothek, Wiedergabe, Zeitpläne, Monitorwahl und Einstellungen wie in 2.3.0
             - Vorschaubilder in der Bibliothek werden wieder angezeigt
+            - **HTTPS repariert:** Admin-Anmeldung, Konten-Übersicht, Premium-Abgleich,
+              Updater, Downloads und Werkzeuge laufen über einen gemeinsamen Client mit
+              rustls und dem Windows-Zertifikatsspeicher (`docs/ADMIN-FEHLER.md`)
+            - **Logo aus 2.3.0 überall und in jeder Größe** (EXE, Taskleiste, Alt-Tab,
+              Fenster, Infobereich, Installer, Verknüpfungen, Kopfbereich, Dialoge)
             - Adminrechte vergibt ausschließlich der Server (`docs/ADMIN-FEHLER.md`)
             - `config.json` bleibt kompatibel, unbekannte Schlüssel gehen nicht verloren
             - Updater und Installer-Argumente unverändert (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`)

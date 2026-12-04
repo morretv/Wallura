@@ -7,6 +7,10 @@ license.workspace = true
 authors.workspace = true
 description = "Wallura – Einstellungen, Bibliothek, Konten, Updates (2.3.0-Verhalten)"
 
+[[bin]]
+name = "wallura-selftest"
+path = "src/bin/selftest.rs"
+
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -21,11 +25,6 @@ base64 = { workspace = true }
 unicode-normalization = { workspace = true }
 chrono = { workspace = true }
 url = { workspace = true }
-
-# Windows nutzt den System-Zertifikatsspeicher (Schannel), damit der Build ohne
-# C-Compiler/NASM auskommt; Linux-Tests laufen weiter über rustls.
-[target.'cfg(windows)'.dependencies]
-ureq = { version = "2", default-features = false, features = ["json", "native-tls", "gzip"] }
-
-[target.'cfg(not(windows))'.dependencies]
+# Ein gemeinsamer Client für alle Netzwerkzugriffe (siehe src/http.rs).
 ureq = { workspace = true }
+rustls-platform-verifier = { workspace = true }

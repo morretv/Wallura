@@ -47,6 +47,9 @@ pub fn set_setting(app: AppHandle, key: String, value: Value) -> Result<(), Stri
         inner.cfg = Config::from_value(&raw);
         inner.save();
         match key.as_str() {
+            // Symbol (Fenster, Taskleiste, Infobereich) folgt der Farbwahl
+            // wie in 2.3.0 (`on_icon`).
+            "icon" => crate::icons::refresh(&app),
             "volume" => volume = Some(inner.cfg.volume),
             "autostart" => autostart = Some(inner.cfg.autostart),
             "fit" | "fps_limit" | "speed" | "flip" | "rotate180" | "grayscale" | "brightness"
@@ -396,10 +399,7 @@ fn direct_download(
         .to_string();
     let target = downloads.join(format!("{}.{}", item.id, extension));
     let part = downloads.join(format!("{}.part", item.id));
-    let agent = ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(30))
-        .user_agent(wallura_core::USER_AGENT)
-        .build();
+    let agent = wallura_core::http::agent_secs(30);
     let response = agent.get(&item.src).call().map_err(|e| e.to_string())?;
     let total: Option<u64> = response
         .header("Content-Length")
@@ -761,6 +761,10 @@ pub async fn admin_login(app: AppHandle, name: String, password: String) -> Resu
             Ok(())
         }
         Err(err) => {
+            // Technische Einzelheiten nur in `error.log`, im Dialog der
+            // verständliche Satz.
+            let paths = lock(&app).paths.clone();
+            wallura_core::http::log_error(&paths.root, "Admin-Anmeldung", &err.log_line());
             lock(&app).set_status(err.text.clone());
             emit(&app);
             Err(err.text)
@@ -808,6 +812,11 @@ pub async fn admin_accounts(app: AppHandle) -> Result<(), String> {
             Ok(())
         }
         Err(err) => {
+            wallura_core::http::log_error(
+                &inner.paths.root,
+                "Konten-Übersicht",
+                &err.log_line(),
+            );
             inner.cloud_status = err.text.clone();
             drop(inner);
             emit(&app);
@@ -955,6 +964,11 @@ fn finish_admin(
             Ok(())
         }
         Err(err) => {
+            wallura_core::http::log_error(
+                &inner.paths.root,
+                &format!("Admin-Aktion {action}"),
+                &err.log_line(),
+            );
             inner.set_status(err.text.clone());
             drop(inner);
             emit(&app);

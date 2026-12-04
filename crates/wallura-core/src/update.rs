@@ -6,7 +6,6 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
@@ -101,10 +100,8 @@ pub fn check(repo: &str, current: &str) -> Result<Option<Asset>, String> {
         return Err("Update-Quelle nicht eingestellt: in wallura.py GITHUB_REPO auf „name/repo“ setzen.".to_string());
     }
     let url = format!("https://api.github.com/repos/{repo}/releases/latest");
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(15))
-        .timeout_read(Duration::from_secs(15))
-        .build();
+    // Gemeinsamer Client mit rustls und System-Zertifikaten.
+    let agent = crate::http::agent_secs(15);
     let response = agent
         .get(&url)
         .set("User-Agent", crate::USER_AGENT)
@@ -163,10 +160,7 @@ pub fn download(
         return Ok(dest);
     }
     let tmp = dest.with_extension("part");
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(30))
-        .timeout_read(Duration::from_secs(30))
-        .build();
+    let agent = crate::http::agent_secs(30);
     let response = agent
         .get(&asset.url)
         .set("User-Agent", crate::USER_AGENT)

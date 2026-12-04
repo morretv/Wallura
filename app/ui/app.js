@@ -509,6 +509,7 @@ function renderSettings() {
   buildPlaybackSection(root);
   buildLookSection(root);
   buildExtrasSection(root);
+  buildDashboardSection(root);
   buildSystemSection(root);
   buildToolsSection(root);
   if (state.is_admin) {
@@ -718,6 +719,104 @@ function buildExtrasSection(root) {
     note(box, "Notch und Widgets sind Premium-Features (wie „Eigener Desktop“). " +
       "Ein Administrator kann dein Konto unter Benutzer freischalten.");
   }
+}
+
+/// Eigenes Handy-Dashboard (Punkt 5): Server standardmäßig aus, Kopplung per
+/// Einmal-Code/QR, ein Token je Gerät, Freigabeliste für Aktionen.
+function buildDashboardSection(root) {
+  const box = section(root, "Handy-Dashboard",
+    "Dein Handy als zweiter Bildschirm im gleichen WLAN: Uhr, Wiedergabe und " +
+    "Verknüpfungen. Der Server ist standardmäßig aus und nie aus dem Internet erreichbar.");
+
+  const status = row(box, "Handy-Dashboard",
+    "Startet den kleinen Server in Wallura. Erst danach lässt sich ein Handy koppeln.");
+  const toggleWrap = switchControl(false, (on) => {
+    const call = on ? invoke("dash_start") : invoke("dash_stop");
+    call.then(loadDash).catch((e) => { toast(errorText(e), true); loadDash(); });
+  });
+  const toggleInput = toggleWrap.querySelector("input");
+  status.appendChild(toggleWrap);
+
+  const info = el("div", "section-note");
+  box.appendChild(info);
+
+  const pair = row(box, "Koppeln",
+    "Einmal-Code gilt fünf Minuten. Der QR-Code enthält Adresse und Code.");
+  pair.appendChild(button("Code anzeigen", "secondary", () => {
+    invoke("dash_pair_code").then((data) => {
+      pairBox.replaceChildren();
+      pairBox.appendChild(el("div", "dash-code", data.code));
+      if (data.qr) {
+        const qr = el("div", "dash-qr");
+        qr.innerHTML = data.qr;
+        pairBox.appendChild(qr);
+      }
+      pairBox.appendChild(el("div", "section-note", "Adresse: " + data.url));
+    }).catch((e) => toast(errorText(e), true));
+  }, { width: 160, height: 32 }));
+  const pairBox = el("div", "dash-pair");
+  box.appendChild(pairBox);
+
+  const devices = el("div", "dash-devices");
+  box.appendChild(devices);
+
+  const actionsRow = el("div", "dash-actions");
+  box.appendChild(actionsRow);
+
+  const apps = row(box, "Programme",
+    "Nur diese Programme darf das Handy starten – je Zeile „Name|C:\\Pfad\\programm.exe“.");
+  const appsInput = textControl("", "Musik|C:\\Program Files\\App\\app.exe", (value) => {
+    invoke("dash_set_apps", { text: value }).then(loadDash)
+      .catch((e) => toast(errorText(e), true));
+  });
+  apps.appendChild(appsInput);
+
+  const firewall = row(box, "Windows-Firewall",
+    "Gibt den Port nur im privaten Netz frei – Windows fragt nach Administratorrechten.");
+  firewall.appendChild(button("Port freigeben", "secondary", () => {
+    invoke("dash_firewall").then((text) => toast(text))
+      .catch((e) => toast(errorText(e), true));
+  }, { width: 160, height: 32 }));
+
+  note(box, "Gefährliche Aktionen sind gesperrt, bis du sie hier freigibst. Das Handy bestätigt " +
+    "jede davon, Wallura begrenzt die Häufigkeit und schreibt alles in dashboard.log.");
+
+  function loadDash() {
+    invoke("dash_state").then((data) => {
+      toggleInput.checked = !!data.enabled;
+      info.textContent = data.running
+        ? "Läuft auf Port " + data.port + " – Adressen: " + (data.urls || []).join(", ")
+        : "Aus. Beim Einschalten lauscht Wallura nur im lokalen Netz.";
+
+      devices.replaceChildren();
+      devices.appendChild(el("div", "section-note", (data.devices || []).length
+        ? "Gekoppelte Geräte (" + data.devices.length + "):"
+        : "Noch kein Handy gekoppelt."));
+      for (const device of data.devices || []) {
+        const line = row(devices, device.name, device.online ? "verbunden" : "nicht verbunden");
+        line.appendChild(button("Widerrufen", "secondary", () => {
+          invoke("dash_revoke", { id: device.id }).then(loadDash)
+            .catch((e) => toast(errorText(e), true));
+        }, { width: 130, height: 30 }));
+      }
+
+      actionsRow.replaceChildren();
+      actionsRow.appendChild(el("div", "section-note", "Freigegebene Aktionen:"));
+      for (const action of data.actions || []) {
+        const line = row(actionsRow, action.label,
+          action.dangerous
+            ? "Gefährlich – das Handy bestätigt jede Ausführung."
+            : "Unbedenklich.");
+        line.appendChild(switchControl(action.allowed, (on) => {
+          invoke("dash_allow", { action: action.id, on }).then(loadDash)
+            .catch((e) => toast(errorText(e), true));
+        }));
+      }
+
+      appsInput.querySelector("input").value = data.apps_text || "";
+    }).catch((e) => { info.textContent = "Handy-Dashboard: " + errorText(e); });
+  }
+  loadDash();
 }
 
 function buildSystemSection(root) {
@@ -1062,6 +1161,15 @@ function openDialog(options) {
   root.replaceChildren();
   const overlay = el("div", "overlay");
   const dialog = el("div", "dialog");
+  if (options.logo) {
+    // 2.3.0 zeigt in Anmelde- und Passwortdialogen das App-Symbol (38 px).
+    const logo = el("img", "dialog-logo");
+    logo.src = "icons/wallura-76.png";
+    logo.width = 38;
+    logo.height = 38;
+    logo.alt = "Wallura";
+    dialog.appendChild(logo);
+  }
   dialog.appendChild(el("h2", null, options.title));
   if (options.subtitle) dialog.appendChild(el("p", "sub", options.subtitle));
   if (options.notice) dialog.appendChild(el("p", "notice", options.notice));
@@ -1149,6 +1257,7 @@ function openDialog(options) {
 
 function showLogin() {
   openDialog({
+    logo: true,
     title: "Anmelden",
     subtitle: "Bitte mit Name und Passwort anmelden. Wallpaper und Bibliothek bleiben beim Anmelden erhalten.",
     fields: [
@@ -1169,6 +1278,7 @@ function showLogin() {
 
 function showCreateAccount() {
   openDialog({
+    logo: true,
     title: "Konto erstellen",
     subtitle: "Das Konto ist ein normaler Nutzer. Administratorrechte hat nur das Besitzerkonto " +
       "„" + ADMIN_NAME + "“ (bzw. wer von ihm zum Administrator gemacht wird).",
@@ -1191,6 +1301,7 @@ function showCreateAccount() {
 
 function showChangePassword() {
   openDialog({
+    logo: true,
     title: "Passwort ändern",
     subtitle: "Bestätige zuerst dein aktuelles Passwort und lege dann ein neues fest.",
     fields: [
@@ -1239,6 +1350,7 @@ function showRename(item) {
 
 function showAdminLogin() {
   openDialog({
+    logo: true,
     title: "Als Administrator anmelden",
     subtitle: "Nur „" + ADMIN_NAME + "“ ist Administrator. Das Passwort wird auf dem Server geprüft " +
       "und auf diesem PC nie gespeichert – nur das Token, verschlüsselt mit DPAPI.",

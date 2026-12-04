@@ -2,7 +2,6 @@
 //! (Inventur 03, Abschnitt 6).
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 pub const YTDLP_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
 
@@ -12,10 +11,7 @@ pub fn install_ytdlp(tools: &Path) -> Result<PathBuf, String> {
         .map_err(|err| format!("yt-dlp-Download fehlgeschlagen ({err})"))?;
     let dest = tools.join("yt-dlp.exe");
     let tmp = tools.join("yt-dlp.exe.tmp");
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(30))
-        .timeout_read(Duration::from_secs(180))
-        .build();
+    let agent = crate::http::agent_secs(180);
     let result = (|| -> Result<(), String> {
         let response = agent
             .get(YTDLP_URL)
@@ -47,7 +43,7 @@ pub fn install_mpv() -> Result<String, String> {
 fn install_mpv_impl() -> Result<String, String> {
     use std::os::windows::process::CommandExt;
     use std::process::Command;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let tools = crate::paths::Paths::data_dir(Path::new(".")).join("tools");
