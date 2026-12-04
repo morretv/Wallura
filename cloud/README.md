@@ -11,10 +11,10 @@ Mechanismus „der erste Aufruf übernimmt die Übersicht“ (`/api/claim`) ist 
 entfernt.
 
 `MorreTv` kann jedem anderen Konto die Rolle `admin` oder `user` geben
-(`/api/admin/role`) und Premium setzen oder entziehen. `MorreTv` selbst ist dabei
-geschützt: Die Rolle lässt sich nicht entziehen, das Konto nicht sperren und nicht
-löschen. Ein `admin` hat alle Premium-Funktionen; die Admin-Anmeldung bleibt beim
-Besitzerkonto.
+(`/api/admin/role`). `MorreTv` selbst ist dabei geschützt: Die Rolle lässt sich
+nicht entziehen, das Konto nicht sperren und nicht löschen. Die Admin-Anmeldung
+bleibt beim Besitzerkonto. Premium gibt es seit 4.2.2 nicht mehr – die Felder
+und der Endpunkt sind entfernt, alle Funktionen sind für jedes Konto frei.
 
 ## Bindungen und Secrets
 
@@ -120,7 +120,7 @@ unabhängig davon, ob der Pfad existiert.
 | --- | --- | --- |
 | GET | `/api/health` | Lebenszeichen, Speicher-Status |
 | POST | `/api/register` | Gerät/Konto eines PCs melden (alte und neue Clients) |
-| GET | `/api/status?name=…&device=…` | Premium-, Sperr- und Rollenstand eines Kontos |
+| GET | `/api/status?name=…&device=…` | Sperr- und Rollenstand eines Kontos |
 | POST | `/api/auth/register` | Wallura-Konto anlegen (Name, Passwort) |
 | POST | `/api/auth/login` | Wallura-Konto anmelden |
 
@@ -136,9 +136,8 @@ Unterstriche, Bindestriche), also auch `Morre.Tv`, `morre_tv`, `MORRETV`.
 | POST | `/api/admin/login` | `{"name":"MorreTv","password":"…"}` | Admin-Token (30 Tage) |
 | GET | `/api/admin/me` | – | Token prüfen |
 | POST | `/api/admin/logout` | – | aktuelles Token widerrufen |
-| GET | `/api/admin/accounts` | – | Geräteliste (PC, Plattform, Version, zuletzt gesehen, `premium`/`locked`) |
-| GET | `/api/admin/users` | – | Konten mit Premium, Sperre, Geräten |
-| POST | `/api/admin/premium` | `{"name":"…","premium":true}` | Premium setzen/entziehen |
+| GET | `/api/admin/accounts` | – | Geräteliste (PC, Plattform, Version, zuletzt gesehen, `locked`, Rolle) |
+| GET | `/api/admin/users` | – | Konten mit Sperre, Rolle und Geräten |
 | POST | `/api/admin/role` | `{"name":"…","role":"admin"}` | Admin vergeben/entziehen (`user`) |
 | POST | `/api/admin/lock` | `{"name":"…","locked":true}` | Konto sperren/entsperren |
 | POST | `/api/admin/delete` | `{"name":"…"}` | Konto samt Sitzungen, Bibliothek und Dateien löschen |
@@ -147,11 +146,10 @@ Unterstriche, Bindestriche), also auch `Morre.Tv`, `morre_tv`, `MORRETV`.
 | POST | `/api/admin/tokens/revoke` | `{}` oder `{"sessions":true}` | alle Admin-Token (und optional alle Konto-Sitzungen) widerrufen |
 | POST | `/api/admin/password/self` | `{"old":"…","new":"…"}` | eigenes Admin-Passwort ändern |
 
-Premium, Sperre und Rolle liegen in `flags` und gelten für jeden Namen – auch für
-Konten, die nur als Gerät gemeldet sind (die PC-App legt nicht zwingend ein
-Server-Konto an). `GET /api/admin/accounts` listet jedes Konto, auch eines ohne
-gemeldetes Gerät. `GET /api/status` liefert diesen Stand an die Clients; ein
-`admin` gilt dort als Premium.
+Sperre und Rolle liegen in `flags` und gelten für jeden Namen – auch für Konten,
+die nur als Gerät gemeldet sind (die PC-App legt nicht zwingend ein Server-Konto
+an). `GET /api/admin/accounts` listet jedes Konto, auch eines ohne gemeldetes
+Gerät. `GET /api/status` liefert Sperre und Rolle an die Clients.
 
 `POST /api/admin/login` antwortet bei falschem Namen **und** falschem Passwort gleich
 (`401 {"error":"bad_credentials"}`), damit niemand Namen ausprobieren kann. Nur wenn
@@ -168,8 +166,8 @@ TOKEN=$(curl -s -X POST "$BASE/api/admin/login" \
   -d '{"name":"MorreTv","password":"…"}' | python -c 'import sys,json;print(json.load(sys.stdin)["token"])')
 
 curl -s "$BASE/api/admin/accounts" -H "Authorization: Bearer $TOKEN"
-curl -s -X POST "$BASE/api/admin/premium" -H "Authorization: Bearer $TOKEN" \
-  -H 'Content-Type: application/json' -d '{"name":"Mauro","premium":true}'
+curl -s -X POST "$BASE/api/admin/role" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"name":"Mauro","role":"user"}'
 curl -s "$BASE/api/status?name=Mauro"
 ```
 
@@ -232,7 +230,7 @@ Weitere Grenzen:
 - Nur HTTPS; der Client darf authentifizierte Anfragen nie ohne Zertifikatsprüfung
   senden (das bestehende `allow_unverified`-Verbot bleibt).
 - `/api/status` ist absichtlich ohne Anmeldung erreichbar (die Clients fragen ihn
-  beim Start ab) und liefert nur `premium`, `locked`, `role` – keine Kontodaten.
+  beim Start ab) und liefert nur `locked` und `role` – keine Kontodaten.
 - Ein gestohlenes Admin-Token ist 30 Tage gültig, bis es widerrufen wird. Deshalb:
   Passwort lang wählen, Token nicht weitergeben, bei Verdacht
   `/api/admin/tokens/revoke` aufrufen.

@@ -185,7 +185,6 @@ Premium ist als Konzept entfernt (Auftrag: „es soll kein Premium mehr geben“
   geschrieben. Alte Server-Antworten mit `premium` werden ignoriert.
 - `AdminClient::set_premium` und der Admin-Befehl `premium` sind entfernt; die
   Adminrolle bleibt (sie steuert nur noch die Benutzerverwaltung).
-- Der Konten-Server führt das Feld `premium` und den Endpunkt
-  `/api/admin/premium` weiter, damit alte Clients nichts kaputt machen. Die
-  App ruft ihn nicht mehr auf; wer den Server ebenfalls bereinigen will, braucht
-  dafür einen eigenen Deploy.
+- Der Konten-Server ist seit 4.2.2 ebenfalls ohne Premium: Feld, Endpunkt und
+  Datenbankspalten sind entfernt, Admin-Anmeldung und Adminrolle bleiben
+  unverändert. Alte Clients, die `/api/admin/premium` aufrufen, bekommen 404.

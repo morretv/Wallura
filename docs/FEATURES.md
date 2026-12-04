@@ -224,8 +224,8 @@ Premium ist als Konzept entfernt: keine Premium-Abzeichen, keine Schranken,
 keine Premium-Knöpfe in der Benutzer- und Kontenübersicht, kein
 `is_premium`/`premium` in der App. Der eigene Desktop ist für alle frei –
 auch ohne Anmeldung. Lokale `accounts.json`-Einträge mit `premium` werden beim
-Laden ausgedünnt. Der Konten-Server führt das alte Feld weiter, die App liest
-und zeigt es nicht mehr.
+Laden ausgedünnt. Der Konten-Server ist ebenfalls bereinigt: Feld, Endpunkt und
+Datenbankspalten sind weg, Admin-Anmeldung und Adminrolle bleiben.
 
 ## Stand 4.2.1 – Eigener Desktop
 

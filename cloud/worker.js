@@ -182,7 +182,6 @@ async function ensureSchema(env) {
       name TEXT NOT NULL COLLATE NOCASE UNIQUE,
       pw TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'user',
-      premium INTEGER NOT NULL DEFAULT 0,
       created INTEGER NOT NULL
     )`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS sessions (
@@ -218,11 +217,10 @@ async function ensureSchema(env) {
       first INTEGER NOT NULL,
       blocked INTEGER NOT NULL DEFAULT 0
     )`),
-    // Premium/Sperre für jeden Namen – auch für Konten, die es nur als
+    // Sperre und Adminrolle für jeden Namen – auch für Konten, die es nur als
     // Gerätemeldung gibt (die PC-App legt nicht zwingend ein Server-Konto an).
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS flags (
       name TEXT PRIMARY KEY COLLATE NOCASE,
-      premium INTEGER NOT NULL DEFAULT 0,
       locked INTEGER NOT NULL DEFAULT 0,
       updated INTEGER NOT NULL
     )`),
@@ -232,16 +230,20 @@ async function ensureSchema(env) {
   await addColumn(env, "users", "last_seen", "INTEGER NOT NULL DEFAULT 0");
   // Rolle je Name: „user“ oder „admin“. Bestehende Zeilen bleiben Nutzer.
   await addColumn(env, "flags", "role", "TEXT NOT NULL DEFAULT 'user'");
-  // Bestehende Premium-/Sperrwerte aus der Kontotabelle übernehmen.
+  // Bestehende Sperrwerte aus der Kontotabelle übernehmen.
   await env.DB.prepare(
-    `INSERT INTO flags (name, premium, locked, updated)
-     SELECT name, premium, locked, ?1 FROM users WHERE premium <> 0 OR locked <> 0
+    `INSERT INTO flags (name, locked, updated)
+     SELECT name, locked, ?1 FROM users WHERE locked <> 0
      ON CONFLICT(name) DO NOTHING`
   )
     .bind(nowSeconds())
     .run();
+  // Premium gibt es seit 4.2.2 nicht mehr – die Spalten fliegen raus, wo SQLite
+  // das unterstützt; sonst bleiben sie ungenutzt liegen.
+  await dropColumn(env, "users", "premium");
+  await dropColumn(env, "flags", "premium");
   // Rollen liegen in `flags.role`. Sie werden nicht mehr bei jedem Aufruf
-  // zurückgesetzt, damit „Premium oder Admin vergeben“ ein Deploy überlebt.
+  // zurückgesetzt, damit vergebene Adminrollen ein Deploy überleben.
   // `MorreTv` bleibt unabhängig davon immer Administrator (siehe roleFor).
   // Der alte „Besitzer“-Token aus /api/claim wird nicht mehr benutzt.
   await env.DB.prepare("DELETE FROM meta WHERE k = 'owner'").run();
@@ -252,6 +254,14 @@ async function addColumn(env, table, column, ddl) {
     await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`).run();
   } catch {
     // Spalte existiert schon – in Ordnung.
+  }
+}
+
+async function dropColumn(env, table, column) {
+  try {
+    await env.DB.prepare(`ALTER TABLE ${table} DROP COLUMN ${column}`).run();
+  } catch {
+    // Spalte schon weg oder SQLite zu alt – dann bleibt sie unbenutzt.
   }
 }
 
@@ -353,7 +363,7 @@ async function sessionUser(env, request) {
   const hash = await sha256(token);
   const row = await env.DB.prepare(
     `SELECT s.created AS session_created, s.last_seen AS session_seen,
-            u.id, u.name, u.role, u.premium, u.locked
+            u.id, u.name, u.role, u.locked
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token = ?1`
   )
@@ -372,13 +382,12 @@ async function sessionUser(env, request) {
     id: row.id,
     name: row.name,
     role: "user", // Adminrechte kommen nie aus der Kontotabelle.
-    premium: !!row.premium,
     tokenHash: hash,
   };
 }
 
 function publicUser(user) {
-  return { name: user.name, role: user.role, premium: !!user.premium };
+  return { name: user.name, role: user.role };
 }
 
 // -- Wallura-Konten --------------------------------------------------------
@@ -396,13 +405,13 @@ async function register(env, request) {
   const pw = await hashPassword(password);
   try {
     // Nie „admin“ o. Ä. – jedes registrierte Konto ist ein normales Konto.
-    await env.DB.prepare("INSERT INTO users (name, pw, role, premium, created) VALUES (?1, ?2, 'user', 0, ?3)")
+    await env.DB.prepare("INSERT INTO users (name, pw, role, created) VALUES (?1, ?2, 'user', ?3)")
       .bind(name, pw, nowSeconds())
       .run();
   } catch {
     return json({ error: "name_taken" }, 409);
   }
-  const user = await env.DB.prepare("SELECT id, name, role, premium FROM users WHERE name = ?1")
+  const user = await env.DB.prepare("SELECT id, name, role FROM users WHERE name = ?1")
     .bind(name)
     .first();
   const token = await createSession(env, user.id);
@@ -413,7 +422,7 @@ async function login(env, request) {
   const body = await readJson(request);
   const name = clean(body.name, 32);
   const password = typeof body.password === "string" ? body.password : "";
-  const row = await env.DB.prepare("SELECT id, name, pw, role, premium, locked FROM users WHERE name = ?1")
+  const row = await env.DB.prepare("SELECT id, name, pw, role, locked FROM users WHERE name = ?1")
     .bind(name)
     .first();
   // Getrennt melden: so kann die App „Konto gibt es noch nicht“ von „Passwort falsch“
@@ -584,7 +593,7 @@ async function reportAccount(env, request) {
 async function listDevices(env) {
   const { results } = await env.DB.prepare(
     `SELECT a.name, a.device, a.platform, a.version, a.created, a.last_seen,
-            COALESCE(f.premium, 0) AS premium, COALESCE(f.locked, 0) AS locked,
+            COALESCE(f.locked, 0) AS locked,
             COALESCE(f.role, 'user') AS role
      FROM accounts a LEFT JOIN flags f ON f.name = a.name
      ORDER BY a.last_seen DESC LIMIT 500`
@@ -600,7 +609,6 @@ async function listDevices(env) {
       version: row.version,
       created: Number(row.created) || 0,
       last_seen: Number(row.last_seen) || 0,
-      premium: role === "admin" || Number(row.premium) !== 0,
       locked: Number(row.locked) !== 0,
       role,
     };
@@ -608,7 +616,7 @@ async function listDevices(env) {
   // Jedes Wallura-Konto zeigen – auch eines ohne gemeldetes Gerät.
   const { results: users } = await env.DB.prepare(
     `SELECT u.name, u.created,
-            COALESCE(f.premium, u.premium) AS premium, COALESCE(f.locked, u.locked) AS locked,
+            COALESCE(f.locked, u.locked) AS locked,
             COALESCE(f.role, 'user') AS role,
             COALESCE((SELECT MAX(a.last_seen) FROM accounts a WHERE a.name = u.name), 0) AS last_seen
      FROM users u LEFT JOIN flags f ON f.name = u.name
@@ -624,7 +632,6 @@ async function listDevices(env) {
       version: "",
       created: Number(row.created) || 0,
       last_seen: Number(row.last_seen) || 0,
-      premium: role === "admin" || Number(row.premium) !== 0,
       locked: Number(row.locked) !== 0,
       role,
     });
@@ -636,7 +643,6 @@ async function listDevices(env) {
 async function listUsers(env) {
   const { results } = await env.DB.prepare(
     `SELECT u.id, u.name, u.created,
-            COALESCE(f.premium, u.premium) AS premium,
             COALESCE(f.locked, u.locked) AS locked,
             COALESCE(f.role, 'user') AS role,
             (SELECT MAX(a.last_seen) FROM accounts a WHERE a.name = u.name) AS last_seen,
@@ -648,7 +654,6 @@ async function listUsers(env) {
     id: row.id,
     name: row.name,
     role: roleFor(row.name, row.role),
-    premium: roleFor(row.name, row.role) === "admin" || Number(row.premium) !== 0,
     locked: Number(row.locked) !== 0,
     created: Number(row.created) || 0,
     last_seen: Number(row.last_seen) || 0,
@@ -758,20 +763,7 @@ function requireName(body) {
   return name;
 }
 
-async function adminSetPremium(env, request) {
-  const body = await readJson(request);
-  const name = requireName(body);
-  if (!name) return json({ error: "invalid_name" }, 400);
-  const known = await knownName(env, name);
-  if (!known) return json({ error: "not_found" }, 404);
-  const premium = body.premium === true || body.premium === 1 ? 1 : 0;
-  await setFlag(env, name, "premium", premium);
-  // Kontotabelle mitführen, damit alte Abfragen denselben Stand sehen.
-  await env.DB.prepare("UPDATE users SET premium = ?1 WHERE name = ?2").bind(premium, name).run();
-  return json({ ok: true, name, premium: !!premium });
-}
-
-// „Premium oder Admin vergeben“: Nur ein gültiges Admin-Token kommt hier an.
+// „Admin vergeben“: Nur ein gültiges Admin-Token kommt hier an.
 // `MorreTv` selbst ist geschützt und bleibt immer Administrator.
 async function adminSetRole(env, request) {
   const body = await readJson(request);
@@ -783,7 +775,7 @@ async function adminSetRole(env, request) {
   const role = body.role === "admin" || body.admin === true ? "admin" : "user";
   const now = nowSeconds();
   await env.DB.prepare(
-    `INSERT INTO flags (name, premium, locked, role, updated) VALUES (?1, 0, 0, ?2, ?3)
+    `INSERT INTO flags (name, locked, role, updated) VALUES (?1, 0, ?2, ?3)
      ON CONFLICT(name) DO UPDATE SET role = excluded.role, updated = excluded.updated`
   )
     .bind(name, role, now)
@@ -801,7 +793,7 @@ async function adminSetLocked(env, request) {
   const known = await knownName(env, name);
   if (!known) return json({ error: "not_found" }, 404);
   const locked = body.locked === true || body.locked === 1 ? 1 : 0;
-  await setFlag(env, name, "locked", locked);
+  await setLockedFlag(env, name, locked);
   await env.DB.prepare("UPDATE users SET locked = ?1 WHERE name = ?2").bind(locked, name).run();
   if (locked) {
     // Gesperrte Konten werden sofort abgemeldet.
@@ -901,13 +893,13 @@ async function adminChangePassword(env, request, admin) {
   return json({ ok: true });
 }
 
-// Status für die Clients (Premium/Sperre). Kein Passwort, keine Kontodaten.
+// Status für die Clients (Sperre und Rolle). Kein Passwort, keine Kontodaten.
 async function accountStatus(env, request) {
   const url = new URL(request.url);
   const name = clean(url.searchParams.get("name") || "", 32);
   if (!name || !NAME_RE.test(name)) return json({ error: "invalid_name" }, 400);
-  const flag = await env.DB.prepare("SELECT premium, locked, role FROM flags WHERE name = ?1").bind(name).first();
-  const row = flag ? null : await env.DB.prepare("SELECT premium, locked FROM users WHERE name = ?1")
+  const flag = await env.DB.prepare("SELECT locked, role FROM flags WHERE name = ?1").bind(name).first();
+  const row = flag ? null : await env.DB.prepare("SELECT locked FROM users WHERE name = ?1")
     .bind(name)
     .first();
   const state = flag || row;
@@ -915,8 +907,6 @@ async function accountStatus(env, request) {
   return json({
     name,
     role,
-    // Ein Administrator hat alle Premium-Funktionen.
-    premium: role === "admin" || (state ? Number(state.premium) !== 0 : false),
     locked: state ? Number(state.locked) !== 0 : false,
     updated: nowSeconds(),
   });
@@ -932,13 +922,13 @@ async function knownName(env, name) {
   return !!device;
 }
 
-async function setFlag(env, name, column, value) {
+async function setLockedFlag(env, name, locked) {
   const now = nowSeconds();
   await env.DB.prepare(
-    `INSERT INTO flags (name, premium, locked, updated) VALUES (?1, ?2, ?3, ?4)
-     ON CONFLICT(name) DO UPDATE SET ${column} = excluded.${column}, updated = excluded.updated`
+    `INSERT INTO flags (name, locked, updated) VALUES (?1, ?2, ?3)
+     ON CONFLICT(name) DO UPDATE SET locked = excluded.locked, updated = excluded.updated`
   )
-    .bind(name, column === "premium" ? value : 0, column === "locked" ? value : 0, now)
+    .bind(name, locked ? 1 : 0, now)
     .run();
 }
 
@@ -990,9 +980,6 @@ export default {
         }
         if (url.pathname === "/api/admin/users" && request.method === "GET") {
           return await listUsers(env);
-        }
-        if (url.pathname === "/api/admin/premium" && request.method === "POST") {
-          return await adminSetPremium(env, request);
         }
         if (url.pathname === "/api/admin/role" && request.method === "POST") {
           return await adminSetRole(env, request);
