@@ -1,6 +1,7 @@
 name: Release (Rust)
 
-# Nur von Hand starten, damit die Python-Fassung (release.yml, Tag v*) unberührt bleibt.
+# Tag v4.0.0 pushen oder von Hand starten.
+# Die Python-Fassung (release.yml) reagiert nur auf v1.*/v2.*.
 on:
   workflow_dispatch:
     inputs:
@@ -8,9 +9,11 @@ on:
         description: "Version ohne v, z. B. 4.0.0"
         required: true
         default: "4.0.0"
+  push:
+    tags: ["v4.*"]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -26,10 +29,21 @@ jobs:
         with:
           workspaces: ". -> target\napp/src-tauri -> target"
 
+      - name: Version bestimmen
+        shell: pwsh
+        run: |
+          $refType = "${{ github.ref_type }}".Trim()
+          if ($refType -eq "tag") {
+            $ver = "${{ github.ref_name }}".TrimStart("v")
+          } else {
+            $ver = "${{ inputs.version }}"
+          }
+          "APPVER=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
       - name: Version prüfen
         shell: pwsh
         run: |
-          $ver = "${{ inputs.version }}"
+          $ver = $env:APPVER
           $cargo = (Select-String -Path app/src-tauri/Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
           $conf = (Get-Content app/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           $core = (Select-String -Path crates/wallura-core/src/lib.rs -Pattern 'APP_VERSION: &str = "(.+)"').Matches[0].Groups[1].Value
@@ -58,9 +72,30 @@ jobs:
 
       - name: Installer bauen
         shell: pwsh
-        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVer=${{ inputs.version }}" Wallura-Rust.iss'
+        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVer=$env:APPVER" Wallura-Rust.iss'
 
       - uses: actions/upload-artifact@v4
         with:
           name: Wallura-Setup
           path: installer/Wallura-Setup.exe
+
+      - name: Release veröffentlichen
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "v${{ env.APPVER }}"
+          name: "Wallura v${{ env.APPVER }}"
+          body: |
+            Wallura **v${{ env.APPVER }}** – die Fassung in Rust (Tauri 2) löst die Python-Fassung 2.3.0 ab.
+
+            Gleiche Oberfläche, gleiche Einstellungen, gleiche Bedienung:
+
+            - Bibliothek, Wiedergabe, Zeitpläne, Monitorwahl und Einstellungen wie in 2.3.0
+            - Vorschaubilder in der Bibliothek werden wieder angezeigt
+            - Adminrechte vergibt ausschließlich der Server (`docs/ADMIN-FEHLER.md`)
+            - `config.json` bleibt kompatibel, unbekannte Schlüssel gehen nicht verloren
+            - Updater und Installer-Argumente unverändert (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`)
+
+            Die Fassung wird nicht signiert; Windows zeigt beim ersten Start eventuell einen SmartScreen-Hinweis.
+          files: installer/Wallura-Setup.exe
+          draft: false
+          make_latest: "true"

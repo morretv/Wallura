@@ -192,3 +192,10 @@ android/local.properties
 android/app/build/
 android/build/
 *.apk
+
+# Build-Reste der abgebrochenen C#-Fassung
+src/**/bin/
+src/**/obj/
+tests/**/bin/
+tests/**/obj/
+/test-artefakte/

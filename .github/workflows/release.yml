@@ -1,9 +1,11 @@
 name: Release
 
 # Neues Release: git tag v1.2.0 && git push origin v1.2.0
+# Nur noch für die eingefrorene Python-Fassung (1.x, 2.x).
+# Die Rust-Fassung (ab 4.0.0) baut release-rust.yml.
 on:
   push:
-    tags: ["v*"]
+    tags: ["v1.*", "v2.*"]
 
 permissions:
   contents: write
