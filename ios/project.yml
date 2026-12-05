@@ -1,0 +1,43 @@
+name: Wallura
+options:
+  bundleIdPrefix: de.wallura
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: "16.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "4.2.2"
+    CURRENT_PROJECT_VERSION: "40202"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+
+targets:
+  Wallura:
+    type: application
+    platform: iOS
+    sources:
+      - path: Wallura
+        excludes:
+          - "Info.plist"
+    settings:
+      base:
+        PRODUCT_NAME: Wallura
+        PRODUCT_BUNDLE_IDENTIFIER: de.wallura.app
+        INFOPLIST_FILE: Wallura/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Manual
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+schemes:
+  Wallura:
+    build:
+      targets:
+        Wallura: all
+    run:
+      config: Debug
+    archive:
+      config: Release
