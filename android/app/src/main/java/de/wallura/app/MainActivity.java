@@ -70,12 +70,15 @@ public class MainActivity extends Activity {
     private String version = "";
     private boolean paused;
     private boolean favoritesOnly;
+    /** Quest-Fassung (Build-Typ "quest"): spielt Videos im eigenen Fenster ab. */
+    private boolean questBuild;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
+        questBuild = getResources().getBoolean(R.bool.quest_build);
         version = versionName();
         applySavedIcon();
 
@@ -105,7 +108,17 @@ public class MainActivity extends Activity {
 
         navLibrary.setOnClickListener(v -> showPage("library"));
         navSettings.setOnClickListener(v -> showPage("settings"));
-        findViewById(R.id.btn_set).setOnClickListener(v -> setAsWallpaper());
+        findViewById(R.id.btn_set).setOnClickListener(v -> {
+            if (questBuild) {
+                playVideo(Library.activeFile(this));
+            } else {
+                setAsWallpaper();
+            }
+        });
+        if (questBuild) {
+            // Auf der Quest gibt es kein Live-Wallpaper – der Knopf startet die Wiedergabe.
+            ((TextView) findViewById(R.id.btn_set)).setText("Abspielen");
+        }
         findViewById(R.id.btn_add).setOnClickListener(v -> pickVideo());
         findViewById(R.id.btn_next).setOnClickListener(v -> nextWallpaper());
         findViewById(R.id.btn_stop).setOnClickListener(v -> {
@@ -235,6 +248,10 @@ public class MainActivity extends Activity {
             pick.setTextColor(Ui.col(this, isActive ? R.color.muted : R.color.on_accent));
             pick.setBackgroundResource(isActive ? R.drawable.bg_btn_ghost : R.drawable.bg_btn_primary);
             pick.setOnClickListener(v -> {
+                if (questBuild) {
+                    playVideo(file);
+                    return;
+                }
                 Library.setActive(this, path);
                 paused = false;
                 syncPauseButton();
@@ -321,6 +338,25 @@ public class MainActivity extends Activity {
                 params.leftMargin = Ui.dp(this, 6);
             }
             sortRow.addView(chip, params);
+        }
+    }
+
+    /** Quest: Video im eigenen 2D-Fenster abspielen (Horizon OS hat kein Live-Wallpaper). */
+    private void playVideo(File file) {
+        if (file == null || !file.isFile()) {
+            setStatus("Erst ein Video hinzufügen.", true);
+            return;
+        }
+        Library.setActive(this, file.getAbsolutePath());
+        refresh();
+        setStatus("Wiedergabe: " + Library.displayName(this, file));
+        try {
+            Intent intent = new Intent().setClassName(this, getPackageName() + ".QuestPlayerActivity");
+            intent.putExtra("wallura.video", file.getAbsolutePath());
+            intent.putExtra("wallura.title", Library.displayName(this, file));
+            startActivity(intent);
+        } catch (Exception e) {
+            setStatus("Wiedergabe nicht möglich: " + e.getMessage(), true);
         }
     }
 
@@ -658,12 +694,14 @@ public class MainActivity extends Activity {
 
         Ui.block(this, play, "Lautstärke", "Ton des Wallpapers – 0 % ist stumm (unten in der Leiste).");
 
-        LinearLayout wall = Ui.section(this, settings, "Wallpaper");
-        LinearLayout wallRow = Ui.block(this, wall, "Live-Wallpaper",
-                "Wallura als Live-Wallpaper im System einrichten.");
-        TextView set = Ui.pill(this, "Setzen", Ui.PRIMARY);
-        set.setOnClickListener(v -> setAsWallpaper());
-        Ui.wide(Ui.controls(this, wallRow), set);
+        if (!questBuild) {
+            LinearLayout wall = Ui.section(this, settings, "Wallpaper");
+            LinearLayout wallRow = Ui.block(this, wall, "Live-Wallpaper",
+                    "Wallura als Live-Wallpaper im System einrichten.");
+            TextView set = Ui.pill(this, "Setzen", Ui.PRIMARY);
+            set.setOnClickListener(v -> setAsWallpaper());
+            Ui.wide(Ui.controls(this, wallRow), set);
+        }
 
         LinearLayout updates = Ui.section(this, settings, "Updates");
         LinearLayout updateRow = Ui.block(this, updates, "Wallura " + version,
@@ -779,12 +817,19 @@ public class MainActivity extends Activity {
             nightActs.addView(removeNight, removeParams);
         }
 
-        LinearLayout lock = Ui.section(this, settings, "Sperrbildschirm");
-        LinearLayout lockRow = Ui.block(this, lock, "Standbild setzen",
-                "Aktuelles Video als Bild auf dem Sperrbildschirm.");
-        TextView lockBtn = Ui.pill(this, "Setzen", Ui.PRIMARY);
-        lockBtn.setOnClickListener(v -> setLockscreen());
-        Ui.wide(Ui.controls(this, lockRow), lockBtn);
+        if (questBuild) {
+            LinearLayout quest = Ui.section(this, settings, "Meta Quest");
+            Ui.block(this, quest, "Wiedergabe im 2D-Fenster",
+                    "Horizon OS kennt keine Live-Wallpaper. Wähle in der Bibliothek ein Video – "
+                            + "es läuft dann im eigenen Fenster in Endlosschleife.");
+        } else {
+            LinearLayout lock = Ui.section(this, settings, "Sperrbildschirm");
+            LinearLayout lockRow = Ui.block(this, lock, "Standbild setzen",
+                    "Aktuelles Video als Bild auf dem Sperrbildschirm.");
+            TextView lockBtn = Ui.pill(this, "Setzen", Ui.PRIMARY);
+            lockBtn.setOnClickListener(v -> setLockscreen());
+            Ui.wide(Ui.controls(this, lockRow), lockBtn);
+        }
 
         LinearLayout about = Ui.section(this, settings, "Über");
         Ui.block(this, about, "Wallura " + version,

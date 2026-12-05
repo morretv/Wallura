@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Im Build-Typ "quest" auf true überschrieben (src/quest/res/values/bools.xml). -->
+    <bool name="quest_build">false</bool>
+</resources>
