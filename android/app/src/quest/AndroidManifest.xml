@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Ergänzungen nur für die Quest-Fassung (Build-Typ "quest").
+    Wird beim Bauen mit src/main/AndroidManifest.xml zusammengeführt.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Horizon OS hat keinen Touchscreen – die App läuft im 2D-Fenster. -->
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
+
+    <application>
+        <activity
+            android:name=".QuestPlayerActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/AppTheme" />
+    </application>
+
+</manifest>

@@ -39,6 +39,12 @@ android {
             // gegenseitig und über die Release-APK installieren lassen.
             signingConfig signingConfigs.release
         }
+        // Quest 3/3S: gleiche App, aber als 2D-Fenster ohne Live-Wallpaper.
+        // Ergänzungen stehen in src/quest (Manifest, bools.xml, QuestPlayerActivity).
+        quest {
+            initWith release
+            signingConfig signingConfigs.release
+        }
     }
 
     compileOptions {

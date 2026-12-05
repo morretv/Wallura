@@ -1,11 +1,19 @@
 name: Android APK
 
 # APK bauen: automatisch bei jedem Tag (wird an das Release gehängt),
-# oder manuell über "Run workflow" (dann nur als Artifact zum Download).
+# oder manuell über "Run workflow". Die Quest-Fassung (Sideload-APK für
+# Meta Quest 3/3S) wird dabei immer mitgebaut.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version für manuelle Läufe (z. B. 4.2.2)"
+        required: false
+      release_tag:
+        description: "Release, an das die Quest-APK gehängt wird (z. B. v4.2.2)"
+        required: false
 
 permissions:
   contents: write
@@ -25,12 +33,23 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      - name: Version aus dem Tag übernehmen
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Version übernehmen
         working-directory: android
         shell: bash
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
-          VER="${GITHUB_REF_NAME#v}"
+          VER=""
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            VER="${GITHUB_REF_NAME#v}"
+          else
+            VER="${INPUT_VERSION}"
+          fi
+          if [[ -z "$VER" ]]; then
+            echo "Keine Version angegeben – Werte aus app/build.gradle bleiben."
+            grep -E "version(Code|Name)" app/build.gradle
+            exit 0
+          fi
           IFS=. read -r MA MI PA <<< "$VER"
           MA=${MA%%[!0-9]*}; MI=${MI%%[!0-9]*}; PA=${PA%%[!0-9]*}
           CODE=$(( ${MA:-1} * 10000 + ${MI:-0} * 100 + ${PA:-0} ))
@@ -38,23 +57,30 @@ jobs:
           sed -i "s/^\( *\)versionName .*/\1versionName '$VER'/" app/build.gradle
           grep -E "version(Code|Name)" app/build.gradle
 
-      - name: APK bauen
+      - name: APKs bauen (Handy und Quest)
         working-directory: android
-        run: gradle --no-daemon assembleRelease
+        run: gradle --no-daemon assembleRelease assembleQuest
 
-      - name: APK bereitstellen und Signatur prüfen
+      - name: APKs bereitstellen und Signatur prüfen
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk Wallura.apk
-          ls -l Wallura.apk
+          cp android/app/build/outputs/apk/quest/app-quest.apk Wallura-Quest.apk
+          ls -l Wallura.apk Wallura-Quest.apk
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --print-certs Wallura.apk
+          "$APKSIGNER" verify --print-certs Wallura-Quest.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: Wallura-apk
           path: Wallura.apk
 
-      - name: APK an das Release hängen
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Wallura-quest-apk
+          path: Wallura-Quest.apk
+
+      - name: APKs an das Release hängen
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -66,8 +92,8 @@ jobs:
             if gh release view "$GITHUB_REF_NAME" --json isDraft > /tmp/release.json 2>/dev/null \
                && grep -q '"isDraft":false' /tmp/release.json; then
               for try in 1 2 3 4 5; do
-                if gh release upload "$GITHUB_REF_NAME" Wallura.apk --clobber; then
-                  echo "Wallura.apk am Release $GITHUB_REF_NAME."
+                if gh release upload "$GITHUB_REF_NAME" Wallura.apk Wallura-Quest.apk --clobber; then
+                  echo "APKs am Release $GITHUB_REF_NAME."
                   exit 0
                 fi
                 echo "Upload fehlgeschlagen, neuer Versuch ($try/5) …"
@@ -79,3 +105,10 @@ jobs:
           done
           echo "Release $GITHUB_REF_NAME wurde nicht erstellt – Windows-Build prüfen." >&2
           exit 1
+
+      - name: Quest-APK an ein vorhandenes Release hängen
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.inputs.release_tag }}
+        run: gh release upload "$RELEASE_TAG" Wallura-Quest.apk --clobber
