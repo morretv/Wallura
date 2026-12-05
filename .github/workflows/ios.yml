@@ -1,0 +1,121 @@
+name: iOS IPA
+
+# IPA bauen: automatisch bei jedem Tag (wird an das Release gehängt),
+# oder manuell über "Run workflow" (dann optional an ein Release hängen).
+# iOS lässt sich nur auf macOS bauen, deshalb läuft dieser Workflow auf einem
+# macOS-Runner. Die IPA ist nicht signiert: zum Installieren muss sie mit der
+# eigenen Apple-ID neu signiert werden (z. B. Sideloadly, AltStore).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "App-Version (z. B. 4.2.2)"
+        required: false
+        default: "4.2.2"
+      release_tag:
+        description: "Release, an das die IPA gehängt wird (z. B. v4.2.2); leer = nur Artifact"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version bestimmen
+        id: ver
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            VER="${GITHUB_REF_NAME#v}"
+            TAG="$GITHUB_REF_NAME"
+          else
+            VER="${{ inputs.version }}"
+            TAG="${{ inputs.release_tag }}"
+          fi
+          [ -n "$VER" ] || VER="4.2.2"
+          IFS=. read -r MA MI PA <<< "$VER"
+          MA=${MA%%[!0-9]*}; MI=${MI%%[!0-9]*}; PA=${PA%%[!0-9]*}
+          CODE=$(( ${MA:-1} * 10000 + ${MI:-0} * 100 + ${PA:-0} ))
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "build=$CODE" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Version $VER (Build $CODE), Release: ${TAG:-keins}"
+
+      - name: Xcode und Werkzeuge
+        shell: bash
+        run: |
+          xcodebuild -version
+          xcode-select -p
+          brew install xcodegen
+
+      - name: IPA bauen
+        working-directory: ios
+        shell: bash
+        run: |
+          set -o pipefail
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.ver.outputs.version }}" Wallura/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ steps.ver.outputs.build }}" Wallura/Info.plist
+          xcodegen generate
+          xcodebuild \
+            -project Wallura.xcodeproj \
+            -scheme Wallura \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log
+
+      - name: IPA packen
+        working-directory: ios
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/Wallura.app"
+          test -d "$APP"
+          rm -rf Payload Wallura.ipa
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry Wallura.ipa Payload
+          ls -l Wallura.ipa
+          unzip -l Wallura.ipa
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist"
+          file "$APP/Wallura"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Wallura-ipa
+          path: ios/Wallura.ipa
+
+      - name: IPA an das Release hängen
+        if: steps.ver.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          for try in 1 2 3 4 5; do
+            if gh release upload "${{ steps.ver.outputs.tag }}" ios/Wallura.ipa --clobber; then
+              echo "Wallura.ipa am Release ${{ steps.ver.outputs.tag }}."
+              exit 0
+            fi
+            echo "Upload fehlgeschlagen, neuer Versuch ($try/5) …"
+            sleep 10
+          done
+          exit 1
+
+      - name: Build-Protokoll bei Fehler sichern
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-build-log
+          path: ios/build.log
+          if-no-files-found: ignore
