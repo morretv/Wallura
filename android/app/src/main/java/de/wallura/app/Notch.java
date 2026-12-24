@@ -24,8 +24,7 @@ import android.widget.TextView;
 import java.io.File;
 import java.net.InetSocketAddress;
 import java.net.Socket;
-import java.text.SimpleDateFormat;
-import java.util.Date;
+import java.util.Calendar;
 import java.util.Locale;
 
 /**
@@ -96,7 +95,7 @@ final class Notch {
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
-            if (destroyed) {
+            if (destroyed || act.isFinishing()) {
                 return;
             }
             updateClocks();
@@ -110,7 +109,8 @@ final class Notch {
                     updateMusic();
                 }
             }
-            handler.postDelayed(this, 5000);
+            // Zugeklappt reicht ein langsamer Takt – spart CPU und Akku.
+            handler.postDelayed(this, expanded ? 5000 : 20000);
         }
     };
 
@@ -154,7 +154,7 @@ final class Notch {
         pill = new LinearLayout(act);
         pill.setOrientation(LinearLayout.HORIZONTAL);
         pill.setGravity(Gravity.CENTER_VERTICAL);
-        pill.setPadding(Ui.dp(act, 16), Ui.dp(act, 8), Ui.dp(act, 12), Ui.dp(act, 8));
+        pill.setPadding(Ui.dp(act, 18), Ui.dp(act, 9), Ui.dp(act, 14), Ui.dp(act, 9));
         pill.addView(pillRow);
         Glass.apply(pill, Glass.PILL, 99);
         pill.setClickable(true);
@@ -167,8 +167,8 @@ final class Notch {
         host.addView(pill, pillParams);
 
         // ---------------------------------------------------------------- Panel
-        bigClock = text("", 30, Glass.TEXT, true);
-        bigDate = text("", 11, Glass.MUTED, false);
+        bigClock = text("", 31, Glass.TEXT, true);
+        bigDate = text("", 11.5f, Glass.MUTED, false);
 
         LinearLayout clockColumn = column();
         clockColumn.addView(bigClock);
@@ -176,7 +176,7 @@ final class Notch {
 
         TextView close = text("✕", 15, Glass.MUTED, false);
         close.setGravity(Gravity.CENTER);
-        close.setBackground(rounded(Glass.CHIP, 18));
+        close.setBackground(softChip(false, 18));
         close.setClickable(true);
         close.setContentDescription("Notch schließen");
         close.setOnClickListener(v -> collapse());
@@ -212,14 +212,14 @@ final class Notch {
 
         panel = new LinearLayout(act);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(Ui.dp(act, 18), Ui.dp(act, 16), Ui.dp(act, 18), Ui.dp(act, 16));
+        panel.setPadding(Ui.dp(act, 20), Ui.dp(act, 18), Ui.dp(act, 20), Ui.dp(act, 18));
         panel.addView(header);
         panel.addView(tabRow, tabRowParams);
         LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, maxBodyHeight);
         bodyParams.topMargin = Ui.dp(act, 12);
         panel.addView(bodyScroll, bodyParams);
-        Glass.apply(panel, Glass.PANEL, 26);
+        Glass.apply(panel, Glass.PANEL, 28);
         panel.setVisibility(View.GONE);
         FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -286,6 +286,20 @@ final class Notch {
         handler.removeCallbacks(tick);
     }
 
+    /** App ist in den Hintergrund gegangen: Uhr-Takt und Ping-Ruhe. */
+    void pause() {
+        handler.removeCallbacks(tick);
+    }
+
+    /** App ist wieder sichtbar. */
+    void resume() {
+        if (destroyed) {
+            return;
+        }
+        handler.removeCallbacks(tick);
+        handler.post(tick);
+    }
+
     /** Nach jeder Änderung an Bibliothek/Wiedergabe aufrufen. */
     void refresh() {
         updateClocks();
@@ -314,22 +328,32 @@ final class Notch {
     }
 
     private void updateClocks() {
-        Date now = new Date();
-        String time = new SimpleDateFormat("HH:mm", Locale.GERMANY).format(now);
+        Calendar now = Calendar.getInstance();
+        String time = timeLine(now);
+        String date = dateLine(now);
         pillTime.setText(time);
         bigClock.setText(time);
-        bigDate.setText(dateLine(now));
+        bigDate.setText(date);
         if (clockValue != null) {
             clockValue.setText(time);
-            clockSub.setText(dateLine(now));
+            clockSub.setText(date);
         }
     }
 
-    private String dateLine(Date date) {
-        int weekday = Integer.parseInt(new SimpleDateFormat("u", Locale.GERMANY).format(date)) - 1;
-        String month = new SimpleDateFormat("MMMM", Locale.GERMANY).format(date);
-        String day = new SimpleDateFormat("d.", Locale.GERMANY).format(date);
-        return DAYS[Math.max(0, Math.min(6, weekday))] + ", " + day + " " + month;
+    private static String two(int value) {
+        return value < 10 ? "0" + value : String.valueOf(value);
+    }
+
+    private static String timeLine(Calendar now) {
+        return two(now.get(Calendar.HOUR_OF_DAY)) + ":" + two(now.get(Calendar.MINUTE));
+    }
+
+    /** Wochentag, Tag und Monat – ohne SimpleDateFormat (weniger Speichermüll). */
+    private String dateLine(Calendar now) {
+        int weekday = (now.get(Calendar.DAY_OF_WEEK) + 5) % 7;
+        String month = MONTHS[Math.max(0, Math.min(11, now.get(Calendar.MONTH)))];
+        return DAYS[Math.max(0, Math.min(6, weekday))] + ", "
+                + now.get(Calendar.DAY_OF_MONTH) + ". " + month;
     }
 
     // ------------------------------------------------------------------ Tabs
@@ -339,7 +363,7 @@ final class Notch {
             final String key = TABS[i];
             TextView chip = text(LABELS[i], 11.5f, Glass.MUTED, false);
             chip.setGravity(Gravity.CENTER);
-            chip.setPadding(Ui.dp(act, 12), Ui.dp(act, 7), Ui.dp(act, 12), Ui.dp(act, 7));
+            chip.setPadding(Ui.dp(act, 14), Ui.dp(act, 8), Ui.dp(act, 14), Ui.dp(act, 8));
             chip.setClickable(true);
             chip.setFocusable(true);
             chip.setOnClickListener(v -> setTab(key));
@@ -360,7 +384,7 @@ final class Notch {
             tabChips[i].setTextColor(active ? Glass.ACCENT : Glass.MUTED);
             tabChips[i].setTypeface(Typeface.create("sans-serif",
                     active ? Typeface.BOLD : Typeface.NORMAL));
-            tabChips[i].setBackground(rounded(active ? Glass.CHIP_ACTIVE : Glass.CHIP, 99));
+            tabChips[i].setBackground(softChip(active, 99));
         }
         body.removeAllViews();
         musicTitle = null;
@@ -368,9 +392,14 @@ final class Notch {
         musicCover = null;
         pauseGlyph = null;
         batteryValue = null;
+        batterySub = null;
+        batteryBar = null;
         pingValue = null;
+        pingSub = null;
         clockValue = null;
+        clockSub = null;
         countValue = null;
+        countSub = null;
 
         LinearLayout content = column();
         content.setPadding(0, Ui.dp(act, 2), 0, Ui.dp(act, 2));
@@ -583,8 +612,8 @@ final class Notch {
         Card clockCard = card("UHRZEIT");
         clockValue = clockCard.value;
         clockSub = clockCard.sub;
-        Date now = new Date();
-        clockValue.setText(new SimpleDateFormat("HH:mm", Locale.GERMANY).format(now));
+        Calendar now = Calendar.getInstance();
+        clockValue.setText(timeLine(now));
         clockSub.setText(dateLine(now));
 
         Card libraryCard = card("BIBLIOTHEK");
@@ -624,9 +653,9 @@ final class Notch {
         batterySub.setText(percent < 0 ? "kein Akku erkannt"
                 : battery[1] == 1 ? "wird geladen" : "im Akkubetrieb");
         fillBar(batteryBar, percent);
-        Date now = new Date();
         if (clockValue != null) {
-            clockValue.setText(new SimpleDateFormat("HH:mm", Locale.GERMANY).format(now));
+            Calendar now = Calendar.getInstance();
+            clockValue.setText(timeLine(now));
             clockSub.setText(dateLine(now));
         }
         if (countValue != null) {
@@ -694,6 +723,9 @@ final class Notch {
             final int value = ms;
             handler.post(() -> {
                 pingBusy = false;
+                if (destroyed) {
+                    return;
+                }
                 pingMs = value;
                 if (pingValue != null) {
                     updateWidgets();
@@ -751,8 +783,8 @@ final class Notch {
             item.setGravity(Gravity.CENTER_VERTICAL);
             item.setSingleLine(true);
             item.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            item.setPadding(Ui.dp(act, 12), Ui.dp(act, 12), Ui.dp(act, 10), Ui.dp(act, 12));
-            item.setBackground(rounded(Glass.CHIP, 14));
+            item.setPadding(Ui.dp(act, 14), Ui.dp(act, 13), Ui.dp(act, 12), Ui.dp(act, 13));
+            item.setBackground(softChip(false, 16));
             item.setClickable(true);
             item.setFocusable(true);
             item.setOnClickListener(v -> {
@@ -918,10 +950,20 @@ final class Notch {
         return drawable;
     }
 
+    /** Chip mit feiner Kante – aktiv in Akzentfarbe, sonst ruhig dunkel. */
+    private GradientDrawable softChip(boolean active, float radiusDp) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(active ? Glass.CHIP_ACTIVE : Glass.CHIP);
+        drawable.setCornerRadius(Math.max(0, Ui.dp(act, radiusDp)));
+        drawable.setStroke(Math.max(1, Ui.dp(act, 1)),
+                active ? Glass.withAlpha(Glass.ACCENT, 120) : Glass.BORDER);
+        return drawable;
+    }
+
     private Card card(String label) {
         Card card = new Card();
         card.root = new FrameLayout(act);
-        Glass.apply(card.root, Glass.PANEL, 16);
+        Glass.apply(card.root, Glass.PANEL, 18);
 
         LinearLayout inner = column();
         inner.setPadding(Ui.dp(act, 18), Ui.dp(act, 12), Ui.dp(act, 12), Ui.dp(act, 12));
@@ -930,7 +972,7 @@ final class Notch {
         labelView.setLetterSpacing(0.12f);
         inner.addView(labelView);
 
-        card.value = text("–", 22, Glass.TEXT, true);
+        card.value = text("–", 23, Glass.TEXT, true);
         LinearLayout.LayoutParams valueParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         valueParams.topMargin = Ui.dp(act, 2);

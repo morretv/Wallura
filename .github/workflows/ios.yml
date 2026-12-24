@@ -11,11 +11,11 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "App-Version (z. B. 4.2.2)"
+        description: "App-Version (z. B. 5.0.0)"
         required: false
-        default: "4.2.2"
+        default: "5.0.0"
       release_tag:
-        description: "Release, an das die IPA gehängt wird (z. B. v4.2.2); leer = nur Artifact"
+        description: "Release, an das die IPA gehängt wird (z. B. v5.0.0); leer = nur Artifact"
         required: false
         default: ""
 
@@ -39,7 +39,7 @@ jobs:
             VER="${{ inputs.version }}"
             TAG="${{ inputs.release_tag }}"
           fi
-          [ -n "$VER" ] || VER="4.2.2"
+          [ -n "$VER" ] || VER="5.0.0"
           IFS=. read -r MA MI PA <<< "$VER"
           MA=${MA%%[!0-9]*}; MI=${MI%%[!0-9]*}; PA=${PA%%[!0-9]*}
           CODE=$(( ${MA:-1} * 10000 + ${MI:-0} * 100 + ${PA:-0} ))

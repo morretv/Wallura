@@ -9,10 +9,10 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version für manuelle Läufe (z. B. 4.2.2)"
+        description: "Version für manuelle Läufe (z. B. 5.0.0)"
         required: false
       release_tag:
-        description: "Release, an das die Quest-APK gehängt wird (z. B. v4.2.2)"
+        description: "Release, an das APK und Quest-APK gehängt werden (z. B. v5.0.0)"
         required: false
 
 permissions:
@@ -106,9 +106,9 @@ jobs:
           echo "Release $GITHUB_REF_NAME wurde nicht erstellt – Windows-Build prüfen." >&2
           exit 1
 
-      - name: Quest-APK an ein vorhandenes Release hängen
+      - name: APKs an ein vorhandenes Release hängen
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.event.inputs.release_tag }}
-        run: gh release upload "$RELEASE_TAG" Wallura-Quest.apk --clobber
+        run: gh release upload "$RELEASE_TAG" Wallura.apk Wallura-Quest.apk --clobber

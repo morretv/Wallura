@@ -47,9 +47,17 @@ let searchText = "";
 let searchTimer = null;
 let volumeTimer = null;
 let settingsSignature = "";
+let settingsQuery = "";
 let deskSignature = "";
 let deskImage = null;
 let deskTimer = null;
+let viewMode = "grid";
+try { viewMode = localStorage.getItem("wallura.view") === "list" ? "list" : "grid"; } catch (e) {}
+let selecting = false;
+const selectedIds = new Set();
+let lastVolume = 0;
+let palette = null;
+let clickTimer = null;
 
 // ------------------------------------------------------------------ Helfer
 
@@ -60,6 +68,48 @@ function el(tag, className, text) {
   return node;
 }
 
+// Einheitliche Symbole (24×24, Linienstärke aus app.css).
+const ICON_PATHS = {
+  library: '<rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/>',
+  desk: '<rect x="2.5" y="4" width="19" height="13" rx="3"/><path d="M8 21h8M12 17v4"/>',
+  settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  link: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.3 1.3"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.3-1.3"/>',
+  play: '<path d="M7 5.5 18 12 7 18.5z" fill="currentColor" stroke="none"/>',
+  pause: '<path d="M9 5.5v13M15 5.5v13"/>',
+  edit: '<path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="m13.5 6.5 3 3"/>',
+  star: '<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6-5.4-2.8-5.4 2.8 1-6L3.2 9.4l6.1-.9z"/>',
+  download: '<path d="M12 4v11M8 11l4 4 4-4M5 20h14"/>',
+  trash: '<path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6.5 7l.8 12a1 1 0 0 0 1 1h7.4a1 1 0 0 0 1-1l.8-12M10 11v5M14 11v5"/>',
+  close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2" class="fill"/><circle cx="4.5" cy="12" r="1.2" class="fill"/><circle cx="4.5" cy="18" r="1.2" class="fill"/>',
+  shuffle: '<path d="M3 7h3.5c4 0 5.5 10 9.5 10H21M21 17l-3-3M21 17l-3 3M3 17h3.5c1.3 0 2.3-1 3.2-2.4M13.6 8.3C14.4 7.5 15.3 7 16 7h5M21 7l-3-3M21 7l-3 3"/>',
+  select: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="m8 12 2.6 2.6L16 9"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  hdd: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 13h18M7 16h.5M11 16h.5"/>',
+  layers: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
+  film: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>',
+  keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="3"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M7 14h10"/>',
+  volume: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 20c.8-3.6 4-5.5 8-5.5s7.2 1.9 8 5.5"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+};
+
+function icon(name, size) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  node.setAttribute("viewBox", "0 0 24 24");
+  node.setAttribute("aria-hidden", "true");
+  if (size) {
+    node.style.width = size + "px";
+    node.style.height = size + "px";
+  }
+  node.innerHTML = ICON_PATHS[name] || "";
+  return node;
+}
+
 function button(label, kind, onClick, extra) {
   const node = el("button", "btn " + kind, label);
   if (extra) {
@@ -67,7 +117,19 @@ function button(label, kind, onClick, extra) {
     if (extra.height) node.style.height = extra.height + "px";
     if (extra.title) node.title = extra.title;
     if (extra.className) node.className += " " + extra.className;
+    if (extra.icon) node.insertBefore(icon(extra.icon), node.firstChild);
+    if (extra.ariaLabel) node.setAttribute("aria-label", extra.ariaLabel);
   }
+  node.addEventListener("click", onClick);
+  return node;
+}
+
+function iconButton(iconName, title, onClick, extra) {
+  const node = el("button", "btn ghost icon" + (extra && extra.className ? " " + extra.className : ""));
+  node.type = "button";
+  node.title = title;
+  node.setAttribute("aria-label", title);
+  node.appendChild(icon(iconName));
   node.addEventListener("click", onClick);
   return node;
 }
@@ -194,6 +256,7 @@ async function refresh() {
 
 function render() {
   if (!state) return;
+  if (Number(state.config.volume) > 0) lastVolume = Number(state.config.volume);
   renderSidebar();
   renderBanners();
   renderLibrary();
@@ -232,21 +295,77 @@ function renderSidebar() {
     userBtn.onclick = showLogin;
   }
 
-  const preview = document.getElementById("monitor-preview");
-  preview.replaceChildren();
-  const monitors = state.monitors || [];
-  const target = state.config.monitor;
-  for (const monitor of monitors) {
-    const tile = el("div", "monitor-tile", "Monitor " + (monitor.index + 1));
-    if (String(target) === String(monitor.index)) tile.classList.add("active");
-    tile.addEventListener("click", () => setSetting("monitor", String(monitor.index)));
-    preview.appendChild(tile);
-  }
-  const hint = document.getElementById("monitor-hint");
-  hint.textContent = target === "all"
-    ? "Alle Monitore"
-    : "Monitor " + (Number(target) + 1);
+  renderMonitorPreview();
   document.getElementById("monitor-all").onclick = () => setSetting("monitor", "all");
+}
+
+/// Monitor-Vorschau wie in 2.3.0: alle Monitore in ihrer echten Anordnung,
+/// jeder mit dem Wallpaper-Bild, das auf ihm läuft. Klick wählt das Ziel.
+function renderMonitorPreview() {
+  const preview = document.getElementById("monitor-preview");
+  if (!preview) return;
+  preview.replaceChildren();
+  const monitors = (state.monitors || []).slice().sort((a, b) => a.index - b.index);
+  const target = String(state.config.monitor);
+  const hint = document.getElementById("monitor-hint");
+  if (!monitors.length) {
+    preview.classList.add("empty");
+    if (hint) hint.textContent = "Keine Monitore gefunden";
+    return;
+  }
+  preview.classList.remove("empty");
+
+  const W = 400, H = 200, M = 10;
+  const left = Math.min(...monitors.map((m) => m.x));
+  const top = Math.min(...monitors.map((m) => m.y));
+  const right = Math.max(...monitors.map((m) => m.x + m.width));
+  const bottom = Math.max(...monitors.map((m) => m.y + m.height));
+  const scale = Math.min((W - 2 * M) / Math.max(1, right - left), (H - 2 * M) / Math.max(1, bottom - top));
+  const ox = (W - (right - left) * scale) / 2;
+  const oy = (H - (bottom - top) * scale) / 2;
+  const targets = target === "all"
+    ? monitors.map((m) => m.index)
+    : [Number(target)];
+
+  const items = state.config.items || [];
+  for (const monitor of monitors) {
+    const box = el("button", "mon-screen");
+    box.type = "button";
+    const label = "Monitor " + (monitor.index + 1) + (monitor.primary ? " (Haupt)" : "");
+    box.title = label;
+    box.setAttribute("aria-label", label + " als Ziel wählen");
+    box.style.left = ((ox + (monitor.x - left) * scale) / W * 100) + "%";
+    box.style.top = ((oy + (monitor.y - top) * scale) / H * 100) + "%";
+    box.style.width = (Math.max(24, monitor.width * scale) / W * 100) + "%";
+    box.style.height = (Math.max(24, monitor.height * scale) / H * 100) + "%";
+
+    const assigned = (state.config.assign || {})[String(monitor.index)];
+    const item = items.find((entry) => entry.id === assigned);
+    if (item) {
+      if (item.thumb) {
+        box.style.backgroundImage = 'url("' + item.thumb + '")';
+      } else {
+        box.dataset.monThumb = item.id;
+      }
+    }
+    box.appendChild(el("span", "mon-num", String(monitor.index + 1)));
+    if (targets.includes(monitor.index)) box.classList.add("target");
+    box.addEventListener("click", () => setSetting("monitor", String(monitor.index)));
+    preview.appendChild(box);
+  }
+  // Bilder ohne Sofort-Vorschau jetzt nachladen (alle Kästen stehen im DOM).
+  preview.querySelectorAll("[data-mon-thumb]").forEach((node) => loadThumb(node.dataset.monThumb, null));
+
+  if (hint) {
+    if (target === "all") {
+      hint.textContent = "Ziel: Alle Monitore";
+    } else {
+      const chosen = monitors.find((m) => String(m.index) === target);
+      hint.textContent = chosen
+        ? "Ziel: Monitor " + (chosen.index + 1) + (chosen.primary ? " (Haupt)" : "")
+        : "Ziel: Alle Monitore";
+    }
+  }
 }
 
 function renderBanners() {
@@ -334,9 +453,13 @@ function renderLibrary() {
   const filtered = searchText.trim() !== "" || (cfg.last_kind || "Alle") !== "Alle";
   document.getElementById("library-count").textContent = items.length === 0
     ? ""
-    : filtered ? shown.length + " von " + items.length : items.length + " Wallpaper";
+    : filtered
+      ? shown.length + " von " + items.length + " Wallpaper"
+      : items.length + (items.length === 1 ? " Wallpaper" : " Wallpaper");
 
-  document.getElementById("search").value = searchText;
+  // Nur setzen, wenn der Text abweicht – sonst springt der Cursor beim Tippen.
+  const searchNode = document.getElementById("search");
+  if (searchNode.value !== searchText) searchNode.value = searchText;
   const filters = document.querySelectorAll("#kind-filter button");
   filters.forEach((node) => node.classList.toggle("active", node.dataset.kind === (cfg.last_kind || "Alle")));
   document.getElementById("sort").value = cfg.sort || "new";
@@ -345,54 +468,114 @@ function renderLibrary() {
   const empty = document.getElementById("library-empty");
   grid.replaceChildren();
   empty.replaceChildren();
+  renderStatsRow(items);
+  renderViewToggle();
+  pruneSelection(items);
 
   if (items.length === 0) {
     const box = el("div", "empty");
+    box.appendChild(icon("film", 34));
     box.appendChild(el("h2", null, "Deine Leinwand ist noch leer"));
     box.appendChild(el("p", null,
       "Füge ein Video, ein Bild oder einen Link (YouTube, Web) hinzu – danach läuft es hinter " +
       "deinen Desktop-Icons, auf einem oder allen Monitoren."));
     const actions = el("div", "actions");
-    actions.appendChild(button("＋  Datei hinzufügen", "primary", addFiles, { width: 180, height: 38 }));
-    actions.appendChild(button("＋  Link", "secondary", showAddLink, { width: 130, height: 38 }));
+    actions.appendChild(button("Datei hinzufügen", "primary", addFiles, { width: 180, height: 38, icon: "plus" }));
+    actions.appendChild(button("Link", "secondary", showAddLink, { width: 130, height: 38, icon: "link" }));
     box.appendChild(actions);
     empty.appendChild(box);
+    renderBulkBar();
     return;
   }
 
   if (shown.length === 0) {
     const box = el("div", "empty");
+    box.appendChild(icon("search", 32));
     box.appendChild(el("h2", null, "Keine Treffer"));
     box.appendChild(el("p", null, "Andere Suche oder einen anderen Filter probieren."));
     box.appendChild(button("Filter zurücksetzen", "secondary", resetFilter, { width: 170, height: 36 }));
     empty.appendChild(box);
+    renderBulkBar();
     return;
   }
 
+  grid.classList.toggle("list-view", viewMode === "list");
+  grid.classList.toggle("selecting", selecting);
   const active = playingMap();
   for (const item of shown) {
     grid.appendChild(libraryCard(item, active.get(item.id)));
   }
-  updateStatsRow();
+  renderBulkBar();
+}
+
+function renderStatsRow(items) {
+  const row = document.getElementById("stats-row");
+  if (!row) return;
+  const favorites = items.filter((item) => item.fav).length;
+  const local = items.filter((item) => item.kind === "local").length;
+  const plays = items.reduce((sum, item) => sum + (Number(item.plays) || 0), 0);
+  row.replaceChildren();
+  const add = (iconName, value, label, accent) => {
+    const pill = el("span", "stat" + (accent ? " accent" : ""));
+    pill.appendChild(icon(iconName));
+    pill.appendChild(el("b", null, String(value)));
+    pill.appendChild(document.createTextNode(" " + label));
+    row.appendChild(pill);
+  };
+  add("layers", items.length, items.length === 1 ? "Wallpaper" : "Wallpaper", false);
+  add("star", favorites, favorites === 1 ? "Favorit" : "Favoriten", favorites > 0);
+  add("film", local, "lokal", false);
+  if (state.stats && typeof state.stats.mb === "number") {
+    add("hdd", Math.round(state.stats.mb) + " MB", "Speicher", false);
+  }
+  if (plays > 0) add("play", plays, "Wiedergaben", false);
+}
+
+function renderViewToggle() {
+  const gridBtn = document.getElementById("view-grid");
+  const listBtn = document.getElementById("view-list");
+  if (!gridBtn || !listBtn) return;
+  // Die HTML-Symbole bleiben erhalten; nur der aktive Zustand wechselt.
+  gridBtn.classList.toggle("active", viewMode !== "list");
+  listBtn.classList.toggle("active", viewMode === "list");
+  const toggle = document.getElementById("select-toggle");
+  if (toggle) toggle.classList.toggle("active", selecting);
+}
+
+function setViewMode(mode) {
+  viewMode = mode === "list" ? "list" : "grid";
+  try { localStorage.setItem("wallura.view", viewMode); } catch (e) {}
+  renderViewToggle();
+  renderLibrary();
 }
 
 const thumbCache = new Map();
 const thumbPending = new Set();
+const THUMB_CACHE_LIMIT = 80;
 
 function showThumb(thumb, uri) {
   if (thumb.querySelector("img")) return;
   thumb.querySelector(".placeholder")?.remove();
   thumb.querySelector(".triangle")?.remove();
   const image = el("img");
+  image.loading = "lazy";
+  image.decoding = "async";
   image.src = uri;
   image.alt = "";
   thumb.insertBefore(image, thumb.firstChild);
 }
 
 /// Vorschaubilder kommen aus dem Datenordner und werden einmal geholt.
+/// Der Cache bleibt begrenzt, damit der Speicher nicht mit der Bibliothek wächst.
 function loadThumb(id, thumb) {
   if (thumbCache.has(id)) {
-    showThumb(thumb, thumbCache.get(id));
+    const uri = thumbCache.get(id);
+    if (thumb) showThumb(thumb, uri);
+    else {
+      document.querySelectorAll("[data-mon-thumb]").forEach((node) => {
+        if (node.dataset.monThumb === id) node.style.backgroundImage = 'url("' + uri + '")';
+      });
+    }
     return;
   }
   if (thumbPending.has(id)) return;
@@ -401,29 +584,73 @@ function loadThumb(id, thumb) {
     thumbPending.delete(id);
     if (!uri) return;
     thumbCache.set(id, uri);
-    showThumb(thumb, uri);
+    while (thumbCache.size > THUMB_CACHE_LIMIT) {
+      thumbCache.delete(thumbCache.keys().next().value);
+    }
+    // Alle sichtbaren Platzhalter mit diesem Bild versorgen.
+    document.querySelectorAll("[data-thumb-id]").forEach((node) => {
+      if (node.dataset.thumbId === id) showThumb(node, uri);
+    });
+    document.querySelectorAll("[data-mon-thumb]").forEach((node) => {
+      if (node.dataset.monThumb === id) node.style.backgroundImage = 'url("' + uri + '")';
+    });
   }).catch(() => thumbPending.delete(id));
 }
 
 function libraryCard(item, active) {
-  const card = el("div", "card" + (active ? " active" : ""));
+  const selected = selectedIds.has(item.id);
+  const card = el("div", "card" + (active ? " active" : "") + (selected ? " selected" : ""));
+  card.dataset.id = item.id;
   const thumb = el("div", "thumb");
   if (item.thumb) {
     const image = el("img");
+    image.loading = "lazy";
+    image.decoding = "async";
     image.src = item.thumb;
     image.alt = item.title || "";
     thumb.appendChild(image);
   } else {
     thumb.appendChild(el("div", "placeholder"));
     thumb.appendChild(el("div", "triangle"));
+    thumb.dataset.thumbId = item.id;
     loadThumb(item.id, thumb);
   }
-  thumb.appendChild(el("div", "pill kind", kindLabel(item.kind)));
+
+  if (selecting) {
+    const mark = el("button", "select-mark");
+    mark.type = "button";
+    mark.setAttribute("aria-label", selected ? "Auswahl aufheben" : "Auswählen");
+    mark.setAttribute("aria-pressed", selected ? "true" : "false");
+    mark.appendChild(icon("check"));
+    mark.addEventListener("click", (event) => {
+      event.stopPropagation();
+      toggleSelected(item.id);
+    });
+    thumb.appendChild(mark);
+  } else {
+    thumb.appendChild(el("div", "pill kind", kindLabel(item.kind)));
+  }
   const label = activeLabel(item.id);
   if (label) thumb.appendChild(el("div", "pill state", label));
   if ((item.plays || 0) > 0) thumb.appendChild(el("div", "pill plays", item.plays + "×"));
-  thumb.addEventListener("click", () => applyItem(item.id));
-  thumb.addEventListener("dblclick", () => applyAll(item.id));
+
+  thumb.addEventListener("click", () => {
+    if (selecting) {
+      toggleSelected(item.id);
+      return;
+    }
+    // Doppelklick soll nicht zweimal „Anwenden“ auslösen.
+    if (clickTimer) {
+      clearTimeout(clickTimer);
+      clickTimer = null;
+      applyAll(item.id);
+      return;
+    }
+    clickTimer = setTimeout(() => {
+      clickTimer = null;
+      applyItem(item.id);
+    }, 210);
+  });
   card.appendChild(thumb);
 
   card.appendChild(el("div", "card-title", item.title || item.src));
@@ -431,18 +658,110 @@ function libraryCard(item, active) {
   card.appendChild(el("div", "card-meta", meta));
 
   const actions = el("div", "card-actions");
-  const apply = button(label ? "Aktiv" : "▶  Anwenden", label ? "secondary" : "primary",
-    () => applyItem(item.id), { className: "apply" });
+  const apply = button(label ? "Aktiv" : "Anwenden", label ? "secondary" : "primary",
+    () => applyItem(item.id), { className: "apply", icon: label ? null : "play" });
   actions.appendChild(apply);
-  actions.appendChild(button("✎", "ghost icon", () => showRename(item), { title: "Titel ändern" }));
-  actions.appendChild(button(item.fav ? "★" : "☆", "ghost icon" + (item.fav ? " fav-on" : ""),
-    () => toggleFavorite(item.id), { title: "Favorit" }));
+  actions.appendChild(iconButton("edit", "Titel ändern", () => showRename(item)));
+  actions.appendChild(iconButton("star", "Favorit", () => toggleFavorite(item.id),
+    { className: item.fav ? "fav-on" : "" }));
   if (item.kind !== "local") {
-    actions.appendChild(button("⬇", "ghost icon", () => downloadItem(item.id), { title: "Herunterladen" }));
+    actions.appendChild(iconButton("download", "Herunterladen", () => downloadItem(item.id)));
   }
-  actions.appendChild(button("✕", "ghost icon remove", () => removeItem(item.id), { title: "Entfernen" }));
+  actions.appendChild(iconButton("trash", "Entfernen", () => removeItem(item), { className: "remove" }));
   card.appendChild(actions);
   return card;
+}
+
+// ------------------------------------------------------------------ Mehrfachauswahl
+
+function pruneSelection(items) {
+  const ids = new Set(items.map((item) => item.id));
+  for (const id of Array.from(selectedIds)) {
+    if (!ids.has(id)) selectedIds.delete(id);
+  }
+  if (!items.length) selecting = false;
+}
+
+function renderBulkBar() {
+  const bar = document.getElementById("bulk-bar");
+  if (!bar) return;
+  bar.classList.toggle("hidden", !selecting);
+  if (!selecting) return;
+  document.getElementById("bulk-count").textContent = selectedIds.size === 0
+    ? "Noch nichts ausgewählt"
+    : selectedIds.size + " Wallpaper ausgewählt";
+  const favBtn = document.getElementById("bulk-fav");
+  const removeBtn = document.getElementById("bulk-remove");
+  favBtn.disabled = selectedIds.size === 0;
+  removeBtn.disabled = selectedIds.size === 0;
+}
+
+function toggleSelected(id) {
+  if (selectedIds.has(id)) selectedIds.delete(id); else selectedIds.add(id);
+  const card = document.querySelector('.card[data-id="' + CSS.escape(id) + '"]');
+  if (card) {
+    const now = selectedIds.has(id);
+    card.classList.toggle("selected", now);
+    const mark = card.querySelector(".select-mark");
+    if (mark) {
+      mark.setAttribute("aria-pressed", now ? "true" : "false");
+      mark.setAttribute("aria-label", now ? "Auswahl aufheben" : "Auswählen");
+    }
+  }
+  renderBulkBar();
+}
+
+function setSelecting(on) {
+  selecting = !!on;
+  if (!selecting) selectedIds.clear();
+  renderViewToggle();
+  renderLibrary();
+}
+
+function bulkSelectAll() {
+  const shown = visibleItems();
+  if (selectedIds.size === shown.length) {
+    selectedIds.clear();
+  } else {
+    for (const item of shown) selectedIds.add(item.id);
+  }
+  renderLibrary();
+}
+
+async function bulkFavorite() {
+  const ids = Array.from(selectedIds);
+  if (!ids.length) return;
+  const items = (state.config.items || []);
+  const open = ids.filter((id) => {
+    const item = items.find((entry) => entry.id === id);
+    return item && !item.fav;
+  });
+  if (!open.length) {
+    toast("Alle ausgewählten Wallpaper sind schon Favoriten.");
+    return;
+  }
+  try {
+    for (const id of open) await invoke("toggle_fav", { id });
+    toast(open.length + (open.length === 1 ? " Wallpaper" : " Wallpaper") + " als Favorit markiert.");
+  } catch (error) {
+    toast(errorText(error), true);
+  }
+  selectedIds.clear();
+  selecting = false;
+  refresh();
+}
+
+function bulkRemove() {
+  const ids = Array.from(selectedIds);
+  if (!ids.length) return;
+  confirmDialog("Wallpaper entfernen",
+    ids.length + " ausgewählte Wallpaper wirklich entfernen? Die Einträge werden aus der " +
+    "Bibliothek gelöscht.",
+    "Entfernen", true, async () => {
+      for (const id of ids) await invoke("remove_item", { id });
+      selectedIds.clear();
+      selecting = false;
+    });
 }
 
 function resetFilter() {
@@ -462,8 +781,13 @@ function applyAll(id) {
   invoke("apply_all", { id }).then(refresh).catch((error) => toast(errorText(error), true));
 }
 
-function removeItem(id) {
-  invoke("remove_item", { id }).then(refresh).catch((error) => toast(errorText(error), true));
+function removeItem(item) {
+  const title = typeof item === "string" ? item : (item.title || item.src || "Wallpaper");
+  const id = typeof item === "string" ? item : item.id;
+  confirmDialog("Wallpaper entfernen",
+    "„" + title + "“ wirklich aus der Bibliothek entfernen?",
+    "Entfernen", true,
+    () => invoke("remove_item", { id }));
 }
 
 function toggleFavorite(id) {
@@ -511,6 +835,48 @@ function renderSettings() {
   }
   buildLibrarySettings(root);
   buildDataSection(root);
+  applySettingsFilter();
+}
+
+/// Filtert die Einstellungen nach Stichwort. Kopfzeilen, die selbst passen,
+/// zeigen ihre ganze Gruppe; sonst bleiben nur passende Zeilen sichtbar.
+function applySettingsFilter() {
+  const root = document.getElementById("settings-sections");
+  const empty = document.getElementById("settings-no-results");
+  if (!root) return;
+  const query = settingsQuery.trim().toLowerCase();
+  let visibleSections = 0;
+  root.querySelectorAll(".section").forEach((box) => {
+    if (!query) {
+      box.classList.remove("hidden");
+      box.querySelectorAll(".row, .section-note, .list-row, .dash-pair, .dash-devices, .dash-actions").forEach((node) => node.classList.remove("hidden"));
+      visibleSections += 1;
+      return;
+    }
+    const head = box.querySelector(".section-head");
+    const headText = head ? head.textContent.toLowerCase() : "";
+    const headMatches = headText.includes(query);
+    const rows = Array.from(box.querySelectorAll(".row"));
+    const listRows = Array.from(box.querySelectorAll(".list-row"));
+    let rowHits = 0;
+    for (const node of rows) {
+      const hit = headMatches || node.textContent.toLowerCase().includes(query);
+      node.classList.toggle("hidden", !hit);
+      if (hit) rowHits += 1;
+    }
+    for (const node of listRows) {
+      const hit = headMatches || node.textContent.toLowerCase().includes(query);
+      node.classList.toggle("hidden", !hit);
+    }
+    if (head) head.classList.toggle("hidden", !headMatches && rowHits === 0);
+    box.querySelectorAll(".section-note, .dash-pair, .dash-devices, .dash-actions").forEach((node) => {
+      node.classList.toggle("hidden", !headMatches && rowHits === 0);
+    });
+    const show = headMatches || rowHits > 0;
+    box.classList.toggle("hidden", !show);
+    if (show) visibleSections += 1;
+  });
+  if (empty) empty.classList.toggle("hidden", visibleSections > 0);
 }
 
 function buildAccountSection(root) {
@@ -1182,6 +1548,7 @@ function showDeskLibrary() {
       thumb.appendChild(image);
     } else {
       thumb.appendChild(el("div", "placeholder"));
+      thumb.dataset.thumbId = item.id;
       loadThumb(item.id, thumb);
     }
     card.appendChild(thumb);
@@ -1248,11 +1615,14 @@ function renderDesk() {
   const bg = section(root, "Hintergrund", "Mitgelieferte Motive oder eine eigene Bild-/Videodatei.");
   let node = row(bg, "Motiv", "Anime, Auto, Natur und Neon sind offline schon dabei.");
   const themes = el("div", "theme-grid");
-  for (const theme of DESK_THEMES) {
-    const card = el("div", "theme-card" + (desk.theme === theme && !desk.bg ? " active" : ""), theme);
+  const themeClasses = ["theme-anime", "theme-auto", "theme-berg", "theme-wellen"];
+  DESK_THEMES.forEach((theme, index) => {
+    const card = el("div", "theme-card " + (themeClasses[index] || "theme-anime") +
+      (desk.theme === theme && !desk.bg ? " active" : ""));
+    card.appendChild(el("span", null, theme));
     card.addEventListener("click", () => setSetting("desk.theme", theme));
     themes.appendChild(card);
-  }
+  });
   bg.appendChild(themes);
 
   const own = String(desk.bg || "").trim();
@@ -1360,13 +1730,42 @@ function renderPlayer() {
     titleNode.textContent = titles[0] + "  +" + (titles.length - 1);
   }
   setStatus(state.status || "Bereit.", false);
-  document.getElementById("pause").textContent = state.paused ? "Weiter" : "Pause";
+  const pauseBtn = document.getElementById("pause");
+  const pauseLabel = document.getElementById("pause-label");
+  if (pauseLabel) pauseLabel.textContent = state.paused ? "Weiter" : "Pause";
+  else pauseBtn.textContent = state.paused ? "Weiter" : "Pause";
+  pauseBtn.title = state.paused ? "Wiedergabe fortsetzen" : "Wiedergabe pausieren";
   const volume = Number(state.config.volume || 0);
   const slider = document.getElementById("volume");
   if (document.activeElement !== slider) slider.value = String(volume);
   document.getElementById("volume-label").textContent = volume + " %";
+  const muteBtn = document.getElementById("mute");
+  if (muteBtn) {
+    muteBtn.classList.toggle("active", volume === 0);
+    muteBtn.title = volume === 0 ? "Ton einschalten" : "Ton stumm schalten";
+    muteBtn.setAttribute("aria-label", muteBtn.title);
+    muteBtn.setAttribute("aria-pressed", volume === 0 ? "true" : "false");
+  }
+  const player = document.querySelector(".player");
+  if (player) {
+    player.classList.toggle("playing", titles.length > 0 && !state.paused);
+    player.classList.toggle("paused", !!state.paused);
+    player.classList.toggle("idle", titles.length === 0);
+  }
   const download = state.download;
   showProgress(download ? download.percent : null);
+}
+
+/// Ton stumm schalten und die letzte Lautstärke merken.
+function toggleMute() {
+  if (!state) return;
+  const volume = Number(state.config.volume || 0);
+  if (volume > 0) {
+    lastVolume = volume;
+    setSetting("volume", 0);
+  } else {
+    setSetting("volume", lastVolume > 0 ? lastVolume : 50);
+  }
 }
 
 function setStatus(text, error) {
@@ -1391,8 +1790,11 @@ function showProgress(percent) {
 function openDialog(options) {
   const root = document.getElementById("dialog-root");
   root.replaceChildren();
+  const previousFocus = document.activeElement;
   const overlay = el("div", "overlay");
   const dialog = el("div", "dialog");
+  dialog.setAttribute("role", "dialog");
+  dialog.setAttribute("aria-modal", "true");
   if (options.logo) {
     // 2.3.0 zeigt in Anmelde- und Passwortdialogen das App-Symbol (38 px).
     const logo = el("img", "dialog-logo");
@@ -1470,10 +1872,29 @@ function openDialog(options) {
     if (event.target === overlay) close();
   });
   const keyHandler = (event) => {
-    if (event.key === "Escape") close();
-    if (event.key === "Enter" && event.target.tagName === "INPUT") {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      close();
+      return;
+    }
+    if (event.key === "Enter" && event.target.tagName === "INPUT" && event.target.type !== "checkbox") {
       event.preventDefault();
       submit.click();
+      return;
+    }
+    if (event.key === "Tab") {
+      // Fokus im Dialog halten (Barrierefreiheit).
+      const focusable = Array.from(dialog.querySelectorAll("button:not(:disabled), input:not(:disabled), select, [tabindex]:not([tabindex='-1'])"));
+      if (!focusable.length) return;
+      const firstNode = focusable[0];
+      const lastNode = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === firstNode) {
+        event.preventDefault();
+        lastNode.focus();
+      } else if (!event.shiftKey && document.activeElement === lastNode) {
+        event.preventDefault();
+        firstNode.focus();
+      }
     }
   };
   document.addEventListener("keydown", keyHandler);
@@ -1481,8 +1902,13 @@ function openDialog(options) {
   function close() {
     document.removeEventListener("keydown", keyHandler);
     root.replaceChildren();
+    if (previousFocus && previousFocus.focus && document.contains(previousFocus)) {
+      try { previousFocus.focus(); } catch (e) {}
+    }
   }
   root.appendChild(overlay);
+  dialog.querySelector("h2").id = "dialog-title";
+  dialog.setAttribute("aria-labelledby", "dialog-title");
   const first = dialog.querySelector("input");
   if (first) setTimeout(() => first.focus(), 20);
 }
@@ -1709,7 +2135,159 @@ function toast(text, error) {
   const root = document.getElementById("toast-root");
   const node = el("div", "toast" + (error ? " error" : ""), text);
   root.appendChild(node);
-  setTimeout(() => node.remove(), 3600);
+  while (root.children.length > 3) root.firstChild.remove();
+  setTimeout(() => node.remove(), 3800);
+}
+
+// ------------------------------------------------------------------ Befehlspalette
+
+function paletteActions() {
+  const actions = [
+    { group: "Seiten", icon: "library", label: "Bibliothek öffnen", hint: "1", run: () => showPage("library") },
+    { group: "Seiten", icon: "desk", label: "Eigener Desktop öffnen", hint: "2", run: () => showPage("desk") },
+    { group: "Seiten", icon: "settings", label: "Einstellungen öffnen", hint: "3", run: () => showPage("settings") },
+    { group: "Aktionen", icon: "plus", label: "Datei hinzufügen", run: () => { showPage("library"); addFiles(); } },
+    { group: "Aktionen", icon: "link", label: "Link hinzufügen", run: () => { showPage("library"); showAddLink(); } },
+    { group: "Aktionen", icon: "search", label: "Wallpaper suchen", hint: "/", run: () => { showPage("library"); focusSearch(); } },
+    { group: "Aktionen", icon: "shuffle", label: "Zufälliges Wallpaper abspielen", run: () => invoke("random_wallpaper").then(refresh).catch((e) => toast(errorText(e), true)) },
+    { group: "Aktionen", icon: "star", label: "Zufälligen Favoriten abspielen", run: () => invoke("random_favorite").then(refresh).catch((e) => toast(errorText(e), true)) },
+    { group: "Aktionen", icon: "pause", label: "Pause / Weiter", run: () => invoke("toggle_pause").then(refresh).catch((e) => toast(errorText(e), true)) },
+    { group: "Aktionen", icon: "close", label: "Alle Wallpaper stoppen", run: () => invoke("stop_all").then(refresh).catch((e) => toast(errorText(e), true)) },
+    { group: "Ansicht", icon: "grid", label: "Ansicht wechseln (Raster / Liste)", run: () => setViewMode(viewMode === "list" ? "grid" : "list") },
+    { group: "Ansicht", icon: "select", label: selecting ? "Mehrfachauswahl beenden" : "Mehrfachauswahl starten", run: () => { showPage("library"); setSelecting(!selecting); } },
+    { group: "Ansicht", icon: "settings", label: "Einstellungen durchsuchen", run: () => {
+      showPage("settings");
+      const field = document.getElementById("settings-search");
+      if (field) { setTimeout(() => { field.focus(); field.select(); }, 30); }
+    } },
+  ];
+  if (state && state.account) {
+    actions.push({ group: "Konto", icon: "user", label: "Abmelden", run: () => invoke("logout").then(refresh).catch((e) => toast(errorText(e), true)) });
+  } else {
+    actions.push({ group: "Konto", icon: "user", label: "Anmelden", run: showLogin });
+  }
+  return actions;
+}
+
+function focusSearch() {
+  const field = document.getElementById("search");
+  if (field) { field.focus(); field.select(); }
+}
+
+function openPalette() {
+  if (palette) return;
+  const root = document.getElementById("palette-root");
+  if (!root) return;
+  const previousFocus = document.activeElement;
+  const overlay = el("div", "overlay");
+  const box = el("div", "palette");
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-modal", "true");
+  box.setAttribute("aria-label", "Befehle");
+
+  const inputRow = el("div", "palette-input");
+  inputRow.appendChild(icon("search", 18));
+  const input = el("input");
+  input.type = "text";
+  input.placeholder = "Befehl suchen – z. B. „Zufall“, „Liste“ oder „Einstellungen“";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  inputRow.appendChild(input);
+  inputRow.appendChild(el("kbd", null, "Esc"));
+  box.appendChild(inputRow);
+
+  const list = el("div", "palette-list");
+  box.appendChild(list);
+  const foot = el("div", "palette-foot");
+  foot.appendChild(el("span", null, "↑ ↓  Auswählen"));
+  foot.appendChild(el("span", null, "Enter  Ausführen"));
+  foot.appendChild(el("span", null, "Esc  Schließen"));
+  box.appendChild(foot);
+  overlay.appendChild(box);
+  root.replaceChildren(overlay);
+
+  const actions = paletteActions();
+  let matches = actions;
+  let index = 0;
+
+  function applyFilter() {
+    const query = input.value.trim().toLowerCase();
+    matches = actions.filter((action) =>
+      !query || action.label.toLowerCase().includes(query) || action.group.toLowerCase().includes(query));
+    if (index >= matches.length) index = Math.max(0, matches.length - 1);
+    draw();
+  }
+
+  function draw() {
+    list.replaceChildren();
+    if (!matches.length) {
+      list.appendChild(el("div", "palette-empty", "Kein Befehl gefunden."));
+      return;
+    }
+    let group = "";
+    matches.forEach((action, i) => {
+      if (action.group !== group) {
+        group = action.group;
+        list.appendChild(el("div", "palette-group", group.toUpperCase()));
+      }
+      const item = el("button", "palette-item" + (i === index ? " active" : ""));
+      item.type = "button";
+      item.appendChild(icon(action.icon));
+      item.appendChild(el("span", null, action.label));
+      if (action.hint) item.appendChild(el("kbd", null, action.hint));
+      item.addEventListener("mousemove", () => { if (index !== i) { index = i; markActive(); } });
+      item.addEventListener("click", () => run(i));
+      list.appendChild(item);
+    });
+  }
+
+  function markActive() {
+    const nodes = list.querySelectorAll(".palette-item");
+    nodes.forEach((node, i) => node.classList.toggle("active", i === index));
+    const active = nodes[index];
+    if (active && active.scrollIntoView) active.scrollIntoView({ block: "nearest" });
+  }
+
+  function run(i) {
+    const action = matches[i];
+    close();
+    if (action) action.run();
+  }
+
+  function close() {
+    document.removeEventListener("keydown", onKey, true);
+    root.replaceChildren();
+    palette = null;
+    if (previousFocus && previousFocus.focus && document.contains(previousFocus)) {
+      try { previousFocus.focus(); } catch (e) {}
+    }
+  }
+
+  function onKey(event) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (matches.length) { index = (index + 1) % matches.length; markActive(); }
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      if (matches.length) { index = (index - 1 + matches.length) % matches.length; markActive(); }
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      run(index);
+    } else if (event.key === "Tab") {
+      event.preventDefault();
+    }
+  }
+
+  input.addEventListener("input", () => { index = 0; applyFilter(); });
+  overlay.addEventListener("mousedown", (event) => { if (event.target === overlay) close(); });
+  document.addEventListener("keydown", onKey, true);
+  palette = { close, input };
+  draw();
+  setTimeout(() => input.focus(), 20);
 }
 
 // ------------------------------------------------------------------ Seitenwechsel
@@ -1720,7 +2298,10 @@ function showPage(name) {
     node.classList.toggle("active", node.id === "page-" + name);
   });
   document.querySelectorAll(".nav-btn").forEach((node) => {
-    node.classList.toggle("active", node.dataset.page === name);
+    const active = node.dataset.page === name;
+    node.classList.toggle("active", active);
+    if (active) node.setAttribute("aria-current", "page");
+    else node.removeAttribute("aria-current");
   });
 }
 
@@ -1772,6 +2353,73 @@ function bindEvents() {
     volumeTimer = setTimeout(() => {
       invoke("set_setting", { key: "volume", value: Number(volume.value) }).catch(() => {});
     }, 400);
+  });
+
+  const mute = document.getElementById("mute");
+  if (mute) mute.addEventListener("click", toggleMute);
+
+  const viewGrid = document.getElementById("view-grid");
+  const viewList = document.getElementById("view-list");
+  if (viewGrid) viewGrid.addEventListener("click", () => setViewMode("grid"));
+  if (viewList) viewList.addEventListener("click", () => setViewMode("list"));
+
+  const selectToggle = document.getElementById("select-toggle");
+  if (selectToggle) selectToggle.addEventListener("click", () => setSelecting(!selecting));
+  const bulkAll = document.getElementById("bulk-all");
+  if (bulkAll) bulkAll.addEventListener("click", bulkSelectAll);
+  const bulkFav = document.getElementById("bulk-fav");
+  if (bulkFav) bulkFav.addEventListener("click", bulkFavorite);
+  const bulkRemoveBtn = document.getElementById("bulk-remove");
+  if (bulkRemoveBtn) bulkRemoveBtn.addEventListener("click", bulkRemove);
+  const bulkCancel = document.getElementById("bulk-cancel");
+  if (bulkCancel) bulkCancel.addEventListener("click", () => setSelecting(false));
+
+  const settingsSearch = document.getElementById("settings-search");
+  if (settingsSearch) {
+    settingsSearch.addEventListener("input", () => {
+      settingsQuery = settingsSearch.value;
+      applySettingsFilter();
+    });
+  }
+
+  // Globale Tastenkürzel – nur außerhalb von Eingabefeldern und Dialogen.
+  document.addEventListener("keydown", (event) => {
+    const mod = event.ctrlKey || event.metaKey;
+    if (document.querySelector(".overlay") || palette) {
+      // In Dialogen und der Palette übernimmt deren eigener Tastatur-Handler.
+      return;
+    }
+    if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      openPalette();
+      return;
+    }
+    const tag = (event.target && event.target.tagName) || "";
+    const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (event.target && event.target.isContentEditable);
+    if (typing) {
+      if (event.key === "Escape" && event.target.id === "search") {
+        searchText = "";
+        event.target.value = "";
+        renderLibrary();
+        event.target.blur();
+      }
+      return;
+    }
+    if (event.altKey) return;
+    if (event.key === "/") {
+      event.preventDefault();
+      showPage("library");
+      focusSearch();
+    } else if (event.key === "1") {
+      showPage("library");
+    } else if (event.key === "2") {
+      showPage("desk");
+    } else if (event.key === "3") {
+      showPage("settings");
+    } else if (event.key === " " && tag !== "BUTTON") {
+      event.preventDefault();
+      invoke("toggle_pause").then(refresh).catch((e) => toast(errorText(e), true));
+    }
   });
 
   listen("status", (payload) => {

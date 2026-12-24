@@ -2,6 +2,7 @@ package de.wallura.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ComponentCallbacks2;
 import android.app.WallpaperManager;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -32,6 +33,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
+import java.util.Set;
 
 /** Bibliothek, Einstellungen und Wiedergabe – Aufbau und Farben wie am PC. */
 public class MainActivity extends Activity {
@@ -39,6 +41,7 @@ public class MainActivity extends Activity {
     private static final int REQ_PICK = 1001;
     private static final int REQ_EXPORT = 1002;
     private static final int REQ_NIGHT = 1003;
+    private static final int REQ_IMPORT = 1004;
 
     /** Mitgelieferte App-Symbole – je Eintrag ein activity-alias in der AndroidManifest. */
     private static final String[][] ICONS = {
@@ -214,6 +217,8 @@ public class MainActivity extends Activity {
             return;
         }
 
+        // Favoriten einmal laden statt pro Zeile (jede Abfrage kopiert das Set).
+        Set<String> favs = Library.favorites(this);
         LayoutInflater inflater = LayoutInflater.from(this);
         for (final File file : filtered) {
             final String path = file.getAbsolutePath();
@@ -233,7 +238,7 @@ public class MainActivity extends Activity {
             row.findViewById(R.id.video_edit).setOnClickListener(v -> rename(file));
             Thumbs.load(this, file, (ImageView) row.findViewById(R.id.video_thumb));
 
-            final boolean favorite = Library.isFavorite(this, file);
+            final boolean favorite = favs.contains(file.getName());
             final TextView star = row.findViewById(R.id.video_fav);
             star.setText(favorite ? "★" : "☆");
             star.setTextColor(Ui.col(this, favorite ? R.color.accent : R.color.muted));
@@ -316,13 +321,31 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         shuffleParams.leftMargin = Ui.dp(this, 6);
         filterRow.addView(shuffle, shuffleParams);
+
+        // Schnellzugriff: Playlist nur aus Favoriten (wie in den Einstellungen).
+        final boolean favPlaylist = Library.favPlaylist(this);
+        TextView playlist = Ui.pill(this, "♪ Playlist",
+                favPlaylist ? Ui.CHIP_ON : Ui.CHIP_OFF);
+        playlist.setOnClickListener(v -> {
+            Library.setFavPlaylist(this, !Library.favPlaylist(this));
+            buildFilters();
+            refresh();
+            setStatus(Library.favPlaylist(this)
+                    ? "Playlist: nur Favoriten werden gewechselt."
+                    : "Playlist: alle Videos werden gewechselt.");
+        });
+        LinearLayout.LayoutParams playlistParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        playlistParams.leftMargin = Ui.dp(this, 6);
+        filterRow.addView(playlist, playlistParams);
     }
 
     /** Sortier-Chips über der Liste (Neu / A–Z / Meistgesehen / Favoriten zuerst). */
     private void buildSort() {
         sortRow.removeAllViews();
         String[][] modes = {{"Neu", Library.SORT_NEW}, {"A–Z", Library.SORT_AZ},
-                {"Meistgesehen", Library.SORT_PLAYS}, {"★ zuerst", Library.SORT_FAV}};
+                {"Meistgesehen", Library.SORT_PLAYS}, {"★ zuerst", Library.SORT_FAV},
+                {"Zuletzt", Library.SORT_RECENT}};
         String current = Library.sortMode(this);
         for (int i = 0; i < modes.length; i++) {
             final String value = modes[i][1];
@@ -445,6 +468,39 @@ public class MainActivity extends Activity {
         refresh();
     }
 
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (notch != null) {
+            notch.resume();
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        if (notch != null) {
+            notch.pause();
+        }
+        // Im Hintergrund keine Vorschaubilder oder Glasflächen im RAM halten.
+        Thumbs.trimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN);
+        Glass.trimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN);
+        super.onStop();
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        Thumbs.trimMemory(level);
+        Glass.trimMemory(level);
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        Thumbs.trimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE);
+        Glass.trimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE);
+    }
+
     void pickVideo() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -476,6 +532,9 @@ public class MainActivity extends Activity {
         if (requestCode == REQ_NIGHT && resultCode == RESULT_OK && data != null && data.getData() != null) {
             importNight(data.getData());
         }
+        if (requestCode == REQ_IMPORT && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            importLibrary(data.getData());
+        }
     }
 
     /** Kopiert das gewählte Video in den App-Ordner – so bleibt es dauerhaft nutzbar. */
@@ -499,12 +558,17 @@ public class MainActivity extends Activity {
                 return;
             }
             runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
                 Library.setActive(this, dest.getAbsolutePath());
                 paused = false;
                 syncPauseButton();
                 sendCommand(VideoWallpaperService.CMD_RELOAD);
                 refresh();
-                setStatus("Video übernommen – jetzt „Als Live-Wallpaper setzen“.");
+                setStatus(questBuild
+                        ? "Video übernommen – tippe auf „Abspielen“."
+                        : "Video übernommen – jetzt „Als Live-Wallpaper setzen“.");
             });
         }).start();
     }
@@ -618,6 +682,21 @@ public class MainActivity extends Activity {
     private void buildSettings() {
         settings.removeAllViews();
 
+        TextView kicker = Ui.text(this, "ALLES IM GRIFF", 9, Ui.col(this, R.color.accent), true);
+        kicker.setLetterSpacing(0.16f);
+        settings.addView(kicker);
+        TextView head = Ui.text(this, "Einstellungen", 28, Ui.col(this, R.color.text), true);
+        LinearLayout.LayoutParams headParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        headParams.topMargin = Ui.dp(this, 2);
+        settings.addView(head, headParams);
+        TextView sub = Ui.text(this, "Wiedergabe, Design, Akku und Bibliothek – ohne Umwege.",
+                11.5f, Ui.col(this, R.color.muted), false);
+        LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        subParams.topMargin = Ui.dp(this, 3);
+        settings.addView(sub, subParams);
+
         buildIconSection();
 
         LinearLayout play = Ui.section(this, settings, "Wiedergabe");
@@ -695,6 +774,37 @@ public class MainActivity extends Activity {
         Ui.block(this, play, "Lautstärke", "Ton des Wallpapers – 0 % ist stumm (unten in der Leiste).");
 
         if (!questBuild) {
+            int remaining = Library.sleepRemainingMinutes(this);
+            LinearLayout sleep = Ui.section(this, settings, "Einschlaf-Timer");
+            LinearLayout sleepRow = Ui.block(this, sleep, "Automatisch stoppen",
+                    remaining > 0
+                            ? "Stoppt das Wallpaper in " + remaining + " Minuten."
+                            : "Stoppt das Live-Wallpaper nach der gewählten Zeit.");
+            LinearLayout sleepChips = Ui.chipScroll(this, sleep);
+            int[] sleepMinutes = {0, 15, 30, 60};
+            String[] sleepLabels = {"Aus", "15 Min", "30 Min", "60 Min"};
+            for (int i = 0; i < sleepMinutes.length; i++) {
+                final int value = sleepMinutes[i];
+                boolean active = value == 0 ? remaining == 0
+                        : (value == 60 ? remaining > 30
+                        : (value == 30 ? remaining > 15 && remaining <= 30
+                        : remaining > 0 && remaining <= 15));
+                TextView chip = Ui.pill(this, sleepLabels[i], active ? Ui.CHIP_ON : Ui.CHIP_OFF);
+                chip.setOnClickListener(v -> {
+                    Library.setSleepMinutes(this, value);
+                    sendCommand(VideoWallpaperService.CMD_TIMER);
+                    buildSettings();
+                    setStatus(value == 0 ? "Einschlaf-Timer aus."
+                            : "Einschlaf-Timer: Stopp in " + value + " Minuten.");
+                });
+                LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                if (i > 0) {
+                    chipParams.leftMargin = Ui.dp(this, 6);
+                }
+                sleepChips.addView(chip, chipParams);
+            }
+
             LinearLayout wall = Ui.section(this, settings, "Wallpaper");
             LinearLayout wallRow = Ui.block(this, wall, "Live-Wallpaper",
                     "Wallura als Live-Wallpaper im System einrichten.");
@@ -789,11 +899,26 @@ public class MainActivity extends Activity {
         cleanScroll.setHorizontalScrollBarEnabled(false);
         cleanScroll.addView(cleanBtns);
         Ui.controls(this, cleanRow).addView(cleanScroll);
-        LinearLayout exportRow = Ui.block(this, libBox, "Export",
-                "Bibliotheksliste als JSON sichern (ohne Videodateien).");
+        LinearLayout exportRow = Ui.block(this, libBox, "Sichern & Teilen",
+                "Bibliotheksliste als JSON exportieren, teilen oder wieder einlesen "
+                        + "(Titel, Favoriten und Zähler; ohne Videodateien).");
+        LinearLayout exportBtns = Ui.controls(this, exportRow);
         TextView export = Ui.pill(this, "Exportieren", Ui.SECONDARY);
         export.setOnClickListener(v -> exportLibrary());
-        Ui.wide(Ui.controls(this, exportRow), export);
+        exportBtns.addView(export, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView share = Ui.pill(this, "Teilen", Ui.SECONDARY);
+        share.setOnClickListener(v -> shareLibrary());
+        LinearLayout.LayoutParams shareParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        shareParams.leftMargin = Ui.dp(this, 6);
+        exportBtns.addView(share, shareParams);
+        TextView importBtn = Ui.pill(this, "Importieren", Ui.GHOST);
+        importBtn.setOnClickListener(v -> importLibraryPick());
+        LinearLayout.LayoutParams importParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        importParams.leftMargin = Ui.dp(this, 6);
+        exportBtns.addView(importBtn, importParams);
 
         LinearLayout night = Ui.section(this, settings, "Tag/Nacht");
         LinearLayout nightRow = Ui.block(this, night, "Nacht-Wallpaper",
@@ -969,6 +1094,68 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Bibliotheksliste über Android teilen (Text/JSON, ohne Videodateien). */
+    private void shareLibrary() {
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_SUBJECT, "Wallura-Bibliothek");
+            send.putExtra(Intent.EXTRA_TEXT, Library.exportJson(this));
+            startActivity(Intent.createChooser(send, "Bibliothek teilen"));
+        } catch (Exception e) {
+            setStatus("Teilen nicht möglich: " + e.getMessage(), true);
+        }
+    }
+
+    private void importLibraryPick() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES,
+                new String[]{"application/json", "text/plain"});
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivityForResult(intent, REQ_IMPORT);
+        } catch (Exception e) {
+            setStatus("Import nicht möglich: " + e.getMessage(), true);
+        }
+    }
+
+    /** Liest eine exportierte JSON-Liste und übernimmt Titel, Favoriten und Zähler. */
+    private void importLibrary(final Uri uri) {
+        new Thread(() -> {
+            String text = null;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in != null) {
+                    ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+                    byte[] chunk = new byte[8192];
+                    int read;
+                    while ((read = in.read(chunk)) > 0) {
+                        buffer.write(chunk, 0, read);
+                    }
+                    text = buffer.toString("UTF-8");
+                }
+            } catch (Exception ignored) {
+            }
+            final String body = text;
+            final int restored = body == null ? -1 : Library.importJson(this, body);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                if (restored < 0) {
+                    setStatus("Import fehlgeschlagen – Datei nicht lesbar.", true);
+                    return;
+                }
+                buildSettings();
+                refresh();
+                setStatus(restored == 0
+                        ? "Keine passenden Videos für die Liste gefunden."
+                        : restored + (restored == 1 ? " Eintrag importiert." : " Einträge importiert."));
+            });
+        }, "wallura-import").start();
+    }
+
     private void pickNight() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -1042,15 +1229,30 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> setStatus("Kein Bild im Video gefunden.", true));
                 return;
             }
+            Bitmap scaled = frame;
             try {
+                // Auf Bildschirmbreite verkleinern: spart RAM vor dem Komprimieren.
+                int maxW = getResources().getDisplayMetrics().widthPixels;
+                if (frame.getWidth() > maxW && maxW > 0) {
+                    int outH = Math.max(1, Math.round(
+                            frame.getHeight() * (maxW / (float) frame.getWidth())));
+                    scaled = Bitmap.createScaledBitmap(frame, maxW, outH, true);
+                    if (scaled != frame) {
+                        frame.recycle();
+                    }
+                }
                 ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-                frame.compress(Bitmap.CompressFormat.JPEG, 90, buffer);
+                scaled.compress(Bitmap.CompressFormat.JPEG, 90, buffer);
                 try (InputStream in = new ByteArrayInputStream(buffer.toByteArray())) {
                     WallpaperManager.getInstance(this).setStream(in, null, true, WallpaperManager.FLAG_LOCK);
                 }
                 runOnUiThread(() -> setStatus("Sperrbildschirm gesetzt."));
             } catch (Exception e) {
                 runOnUiThread(() -> setStatus("Sperrbildschirm fehlgeschlagen: " + e.getMessage(), true));
+            } finally {
+                if (scaled != null && !scaled.isRecycled()) {
+                    scaled.recycle();
+                }
             }
         }).start();
     }

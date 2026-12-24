@@ -1,22 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Dieselben Farbtöne wie in wallura_theme.py -->
-    <color name="bg">#0b0e14</color>
-    <color name="surface">#121823</color>
-    <color name="surface2">#1a2130</color>
-    <color name="border">#2c374a</color>
-    <color name="border_light">#3e7fa8</color>
-    <color name="accent">#5cc8ff</color>
-    <color name="accent_dim">#12344a</color>
-    <color name="accent_hover">#8ad8ff</color>
-    <color name="violet">#9674ff</color>
-    <color name="text">#f3f5f9</color>
-    <color name="muted">#98a3b5</color>
-    <color name="dim">#6e7888</color>
-    <color name="on_accent">#06202e</color>
-    <color name="status_ok">#c3cad5</color>
-    <color name="status_err">#ff6f7e</color>
-    <color name="danger_text">#ff8a8e</color>
-    <color name="danger_border">#5a2a2e</color>
-    <color name="thumb_bg">#0b0d10</color>
+    <!-- Tiefe dunkle Palette mit Cyan-Akzent (wie am Desktop). -->
+    <color name="bg">#06090F</color>
+    <color name="bg_deep">#04060A</color>
+    <color name="surface">#0E141F</color>
+    <color name="surface2">#151D2C</color>
+    <color name="surface3">#1D2739</color>
+    <color name="border">#27344A</color>
+    <color name="border_soft">#1C2637</color>
+    <color name="border_light">#4A93BE</color>
+    <color name="accent">#5CC8FF</color>
+    <color name="accent_soft">#3478A0</color>
+    <color name="accent_dim">#12344A</color>
+    <color name="accent_hover">#8EE0FF</color>
+    <color name="violet">#9674FF</color>
+    <color name="mint">#7EF0C0</color>
+    <color name="text">#F4F7FC</color>
+    <color name="text_soft">#D5DDEA</color>
+    <color name="muted">#93A0B5</color>
+    <color name="dim">#68758A</color>
+    <color name="on_accent">#041E2A</color>
+    <color name="status_ok">#C9D3E2</color>
+    <color name="status_err">#FF7A85</color>
+    <color name="danger_text">#FF9296</color>
+    <color name="danger_border">#5A2A2E</color>
+    <color name="thumb_bg">#0B0E14</color>
 </resources>

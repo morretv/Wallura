@@ -44,7 +44,7 @@ public class QuestPlayerActivity extends Activity {
         videoParams.gravity = Gravity.CENTER;
         root.addView(video, videoParams);
 
-        final TextView title = Ui.text(this, titleText(), 15, Ui.col(this, R.color.text), true);
+        final TextView title = Ui.text(this, titleText(), 15.5f, Ui.col(this, R.color.text), true);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
 
@@ -52,7 +52,9 @@ public class QuestPlayerActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundResource(R.drawable.bg_bar);
-        int pad = Ui.dp(this, 12);
+        // Dasselbe gerenderte Glas wie Dock und Notch.
+        Glass.apply(bar, Glass.BAR, 26);
+        int pad = Ui.dp(this, 14);
         bar.setPadding(pad, pad, pad, pad);
         FrameLayout.LayoutParams barParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
@@ -116,6 +118,17 @@ public class QuestPlayerActivity extends Activity {
             video.pause();
             syncButton();
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (video != null) {
+            try {
+                video.stopPlayback();
+            } catch (Exception ignored) {
+            }
+        }
+        super.onDestroy();
     }
 
     @Override

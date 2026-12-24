@@ -31,11 +31,13 @@ final class Library {
     static final String KEY_SPEED = "speed";
     static final String KEY_NIGHT = "night_video";
     static final String KEY_ICON = "app_icon";
+    static final String KEY_SLEEP_UNTIL = "sleep_until";
 
     static final String SORT_NEW = "new";
     static final String SORT_AZ = "az";
     static final String SORT_PLAYS = "plays";
     static final String SORT_FAV = "fav";
+    static final String SORT_RECENT = "recent";
 
     static final String FIT_COVER = "cover";
     static final String FIT_CONTAIN = "contain";
@@ -117,6 +119,14 @@ final class Library {
                 boolean fb = favs.contains(b.getName());
                 if (fa != fb) {
                     return fa ? -1 : 1;
+                }
+                return displayName(c, a).compareToIgnoreCase(displayName(c, b));
+            }
+            if (SORT_RECENT.equals(mode)) {
+                long la = p.getLong("last_" + a.getName(), 0L);
+                long lb = p.getLong("last_" + b.getName(), 0L);
+                if (la != lb) {
+                    return Long.compare(lb, la);
                 }
                 return displayName(c, a).compareToIgnoreCase(displayName(c, b));
             }
@@ -330,9 +340,58 @@ final class Library {
         return arr.toString();
     }
 
+    /**
+     * Liest eine exportierte Bibliotheksliste wieder ein: Titel, Favoriten und
+     * Wiedergabezahlen werden für alle noch vorhandenen Videos übernommen.
+     * -> Anzahl übernommener Einträge.
+     */
+    static int importJson(Context c, String text) {
+        int restored = 0;
+        try {
+            JSONArray arr = new JSONArray(text);
+            Set<String> favs = favorites(c);
+            SharedPreferences.Editor e = prefs(c).edit();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) {
+                    continue;
+                }
+                String name = o.optString("name", "");
+                if (name.isEmpty() || name.contains("/") || name.contains("\\")) {
+                    continue;
+                }
+                File file = new File(dir(c), name);
+                if (!file.isFile()) {
+                    continue;
+                }
+                String title = o.optString("title", "").trim();
+                if (title.isEmpty() || title.equals(name)) {
+                    e.remove("title_" + name);
+                } else {
+                    e.putString("title_" + name, title);
+                }
+                if (o.optBoolean("favorite", false)) {
+                    favs.add(name);
+                } else {
+                    favs.remove(name);
+                }
+                int plays = Math.max(0, o.optInt("plays", 0));
+                if (plays > 0) {
+                    e.putInt("plays_" + name, plays);
+                }
+                restored++;
+            }
+            e.putStringSet(KEY_FAV, favs);
+            e.apply();
+        } catch (Exception ignored) {
+        }
+        return restored;
+    }
+
     static String sortMode(Context c) {
         String mode = prefs(c).getString(KEY_SORT, SORT_NEW);
-        if (SORT_AZ.equals(mode) || SORT_PLAYS.equals(mode) || SORT_FAV.equals(mode)) {
+        if (SORT_AZ.equals(mode) || SORT_PLAYS.equals(mode) || SORT_FAV.equals(mode)
+                || SORT_RECENT.equals(mode)) {
             return mode;
         }
         return SORT_NEW;
@@ -405,6 +464,35 @@ final class Library {
 
     static void setSpeed(Context c, float speed) {
         prefs(c).edit().putFloat(KEY_SPEED, speed <= 0f ? 1f : speed).apply();
+    }
+
+    // ---------------------------------------------------------------- Einschlaf-Timer
+
+    /** Zeitpunkt (Millis), an dem der Einschlaf-Timer das Wallpaper stoppt; 0 = aus. */
+    static long sleepUntil(Context c) {
+        return prefs(c).getLong(KEY_SLEEP_UNTIL, 0L);
+    }
+
+    static void setSleepMinutes(Context c, int minutes) {
+        if (minutes <= 0) {
+            clearSleep(c);
+        } else {
+            prefs(c).edit().putLong(KEY_SLEEP_UNTIL,
+                    System.currentTimeMillis() + minutes * 60_000L).apply();
+        }
+    }
+
+    static void clearSleep(Context c) {
+        prefs(c).edit().remove(KEY_SLEEP_UNTIL).apply();
+    }
+
+    /** Verbleibende Minuten des Timers (0 = aus oder abgelaufen). */
+    static int sleepRemainingMinutes(Context c) {
+        long diff = sleepUntil(c) - System.currentTimeMillis();
+        if (diff <= 0) {
+            return 0;
+        }
+        return (int) Math.ceil(diff / 60_000.0);
     }
 
     static int quietFrom(Context c) {

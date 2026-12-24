@@ -1,16 +1,16 @@
 name: Release (Rust)
 
-# Tag v4.0.0 pushen oder von Hand starten.
+# Tag v4.*/v5.* pushen oder von Hand starten.
 # Die Python-Fassung (release.yml) reagiert nur auf v1.*/v2.*.
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version ohne v, z. B. 4.0.0"
+        description: "Version ohne v, z. B. 5.0.0"
         required: true
-        default: "4.2.2"
+        default: "5.0.0"
   push:
-    tags: ["v4.*"]
+    tags: ["v4.*", "v5.*"]
 
 permissions:
   contents: write
@@ -102,29 +102,29 @@ jobs:
           body: |
             Wallura **v${{ env.APPVER }}** – die Fassung in Rust (Tauri 2) löst die Python-Fassung 2.3.0 ab.
 
-            Gleiche Oberfläche, gleiche Einstellungen, gleiche Bedienung:
+            **Neu in 5.0.0:**
 
-            - Bibliothek, Wiedergabe, Zeitpläne, Monitorwahl und Einstellungen wie in 2.3.0
-            - Vorschaubilder in der Bibliothek werden wieder angezeigt
-            - **HTTPS repariert:** Admin-Anmeldung, Konten-Übersicht,
-              Updater, Downloads und Werkzeuge laufen über einen gemeinsamen Client mit
-              rustls und dem Windows-Zertifikatsspeicher (`docs/ADMIN-FEHLER.md`)
-            - **Logo aus 2.3.0 überall und in jeder Größe** (EXE, Taskleiste, Alt-Tab,
-              Fenster, Infobereich, Installer, Verknüpfungen, Kopfbereich, Dialoge)
-            - **Schwebende Taskleiste aus 2.3.0** in drei Formen (Blase, Leiste, Kreis),
-              mit Programmsymbolen, Mini-Player und Status-Symbolen; ersetzt auf Wunsch
-              die Windows-Taskleiste und stellt sie beim Beenden wieder her
-            - **Handy-Dashboard** als mobile Web-Seite (Uhr, Wiedergabe, Verknüpfungen,
-              CPU/RAM), standardmäßig aus, Kopplung per QR-/Einmal-Code, ein Token je
-              Gerät, gefährliche Aktionen nur freigegeben und bestätigt
-            - **Eigener Desktop mit Vorschau** – eigenes Bild oder Video als Hintergrund
-              mit tickender Uhr, Auswahl aus der Bibliothek oder als Datei,
-              „Desktop anwenden“ und „Als Wallpaper speichern“
-            - **Kein Premium mehr:** alle Funktionen sind für jedes Konto und im Gastmodus
-              frei; die App und der Konten-Server kennen keine Premium-Angaben mehr
-            - Adminrechte vergibt ausschließlich der Server (`docs/ADMIN-FEHLER.md`)
-            - `config.json` bleibt kompatibel, unbekannte Schlüssel gehen nicht verloren
-            - Updater und Installer-Argumente unverändert (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`)
+            - **Ruhigeres, flacheres Design** – dunkle Flächen, klare Rahmen, ein Akzent;
+              keine Neon-Verläufe oder Leuchteffekte mehr
+            - **Monitor-Vorschau wieder da:** alle Monitore in ihrer echten Anordnung mit
+              dem Wallpaper-Bild, das auf ihnen läuft; Klick wählt das Ziel
+            - **Neue Funktionen am PC:** Raster- und Listenansicht, Mehrfachauswahl mit
+              Sammelaktionen, Befehlspalette (Strg+K), Tastenkürzel (/, 1, 2, 3, Leertaste),
+              Einstellungssuche, Stumm-Knopf, Statistikzeile in der Bibliothek
+            - **Handy-App:** Einschlaf-Timer (15/30/60 Min), Sortierung „Zuletzt“,
+              Favoriten-Playlist, Bibliothek teilen und als JSON importieren
+            - **Sparsamer mit Speicher:** Handy-Vorschaubilder auf 320 px verkleinert und
+              als RGB_565 gespeichert, Caches auf 6 MB begrenzt, Leeren bei Speicherdruck
+              und im Hintergrund; am PC verzögertes Laden der Vorschaubilder und begrenzter Cache
+            - **Behobene Fehler:** Löschen fragt jetzt nach, Doppelklick startet nicht doppelt,
+              Trefferzähler zeigt „x von y Wallpaper“, Fokus bleibt im Dialog
+            - **Quest-Fassung:** eigene Sideload-APK `Wallura-Quest.apk` für Meta Quest 3/3S
+              (Video-Wiedergabe im 2D-Fenster)
+
+            Weiterhin enthalten: Bibliothek, Wiedergabe, Zeitpläne, Monitorwahl und Einstellungen,
+            Vorschaubilder, HTTPS mit Windows-Zertifikatsspeicher, schwebende Taskleiste,
+            Handy-Dashboard mit QR-Kopplung, eigener Desktop mit Vorschau, kein Premium,
+            Adminrechte nur über den Server. `config.json` bleibt kompatibel.
 
             Die Fassung wird nicht signiert; Windows zeigt beim ersten Start eventuell einen SmartScreen-Hinweis.
           files: installer/Wallura-Setup.exe

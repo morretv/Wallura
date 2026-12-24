@@ -1,5 +1,6 @@
 package de.wallura.app;
 
+import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
@@ -50,7 +51,8 @@ final class Glass {
     static final String BAR = "bar";
     static final String PILL = "pill";
 
-    private static final int CACHE_BYTES = 18 * 1024 * 1024;
+    // 6 MB statt 18 MB: genug für Pille, Panel und Karten, spart aber deutlich RAM.
+    private static final int CACHE_BYTES = 6 * 1024 * 1024;
     private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>(CACHE_BYTES) {
         @Override
         protected int sizeOf(String key, Bitmap value) {
@@ -65,6 +67,18 @@ final class Glass {
 
     static int withAlpha(int color, int alpha) {
         return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
+    }
+
+    /** Bei Speicherdruck den Glas-Cache verkleinern oder leeren. */
+    static void trimMemory(int level) {
+        int max = CACHE.maxSize();
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            CACHE.evictAll();
+        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE) {
+            CACHE.trimToSize(max / 3);
+        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            CACHE.trimToSize(max / 2);
+        }
     }
 
     static int mix(int a, int b, float t) {
@@ -99,7 +113,7 @@ final class Glass {
 
         // Große Flächen in kleinerer Auflösung rendern und hochskalieren: Glas ist
         // weich, das spart Speicher und Zeit, ohne sichtbar zu verlieren.
-        float scale = Math.min(1f, 760f / Math.max(w, h));
+        float scale = Math.min(1f, 640f / Math.max(w, h));
         int bw = Math.max(8, Math.round(w * scale));
         int bh = Math.max(8, Math.round(h * scale));
         int br = Math.max(1, Math.round(r * scale));

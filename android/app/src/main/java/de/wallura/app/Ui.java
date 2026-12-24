@@ -30,14 +30,12 @@ final class Ui {
         return c.getColor(resId);
     }
 
-    static TextView text(Context c, String value, int sizeSp, int color, boolean bold) {
+    static TextView text(Context c, String value, float sizeSp, int color, boolean bold) {
         TextView t = new TextView(c);
         t.setText(value);
         t.setTextSize(sizeSp);
         t.setTextColor(color);
-        if (bold) {
-            t.setTypeface(Typeface.DEFAULT_BOLD);
-        }
+        t.setTypeface(Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
         return t;
     }
 
@@ -59,7 +57,7 @@ final class Ui {
                 background = R.drawable.bg_btn_ghost;
                 break;
             case CHIP_ON:
-                colorRes = R.color.text;
+                colorRes = R.color.accent;
                 background = R.drawable.bg_chip_on;
                 break;
             case CHIP_OFF:
@@ -72,35 +70,51 @@ final class Ui {
                 break;
         }
         boolean chip = kind == CHIP_ON || kind == CHIP_OFF;
-        TextView t = text(c, label, chip ? 12 : 13, col(c, colorRes), kind == PRIMARY);
+        TextView t = text(c, label, chip ? 12 : 13, col(c, colorRes),
+                kind == PRIMARY || kind == CHIP_ON);
         t.setGravity(Gravity.CENTER);
         t.setBackgroundResource(background);
-        t.setPadding(dp(c, chip ? 14 : 16), dp(c, chip ? 9 : 10),
-                dp(c, chip ? 14 : 16), dp(c, chip ? 9 : 10));
-        t.setMinHeight(dp(c, chip ? 36 : 44));
+        t.setPadding(dp(c, chip ? 15 : 18), dp(c, chip ? 9 : 11),
+                dp(c, chip ? 15 : 18), dp(c, chip ? 9 : 11));
+        t.setMinHeight(dp(c, chip ? 38 : 46));
         t.setMinWidth(0);
         t.setClickable(true);
         t.setFocusable(true);
         return t;
     }
 
-    /** Abschnitt: Überschrift und Karte, die die Zeilen aufnimmt. */
+    /** Abschnitt: kleine Akzentlinie, Überschrift und Karte, die die Zeilen aufnimmt. */
     static LinearLayout section(Context c, LinearLayout parent, String title) {
-        TextView headline = text(c, title, 14, col(c, R.color.text), true);
+        LinearLayout head = new LinearLayout(c);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+
+        View rail = new View(c);
+        rail.setBackgroundResource(R.drawable.bg_accent_bar);
+        LinearLayout.LayoutParams railParams = new LinearLayout.LayoutParams(
+                dp(c, 3), dp(c, 14));
+        railParams.rightMargin = dp(c, 8);
+        head.addView(rail, railParams);
+
+        TextView headline = text(c, title, 13.5f, col(c, R.color.text), true);
+        headline.setLetterSpacing(0.02f);
+        head.addView(headline);
+
         LinearLayout.LayoutParams headlineParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        headlineParams.topMargin = dp(c, 18);
-        headlineParams.bottomMargin = dp(c, 8);
-        parent.addView(headline, headlineParams);
+        headlineParams.topMargin = dp(c, 22);
+        headlineParams.bottomMargin = dp(c, 9);
+        headlineParams.leftMargin = dp(c, 2);
+        parent.addView(head, headlineParams);
 
         LinearLayout card = new LinearLayout(c);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackgroundResource(R.drawable.bg_card);
-        int pad = dp(c, 14);
-        card.setPadding(pad, pad, pad, dp(c, 4));
+        int pad = dp(c, 16);
+        card.setPadding(pad, dp(c, 8), pad, dp(c, 8));
         LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        cardParams.bottomMargin = dp(c, 10);
+        cardParams.bottomMargin = dp(c, 12);
         parent.addView(card, cardParams);
         return card;
     }
@@ -113,12 +127,14 @@ final class Ui {
         LinearLayout box = new LinearLayout(c);
         box.setOrientation(LinearLayout.VERTICAL);
 
-        box.addView(text(c, title, 14, col(c, R.color.text), false));
+        TextView titleView = text(c, title, 14.5f, col(c, R.color.text), false);
+        titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        box.addView(titleView);
 
         TextView descView = null;
         if (desc != null && !desc.isEmpty()) {
-            descView = text(c, desc, 11, col(c, R.color.muted), false);
-            descView.setLineSpacing(dp(c, 1), 1.15f);
+            descView = text(c, desc, 11.5f, col(c, R.color.muted), false);
+            descView.setLineSpacing(dp(c, 1.5f), 1.2f);
             LinearLayout.LayoutParams descParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             descParams.topMargin = dp(c, 3);
@@ -128,8 +144,8 @@ final class Ui {
 
         LinearLayout.LayoutParams boxParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        boxParams.topMargin = dp(c, 8);
-        boxParams.bottomMargin = dp(c, 8);
+        boxParams.topMargin = dp(c, 9);
+        boxParams.bottomMargin = dp(c, 10);
         card.addView(box, boxParams);
         return box;
     }
@@ -141,7 +157,7 @@ final class Ui {
         row.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        params.topMargin = dp(c, 10);
+        params.topMargin = dp(c, 11);
         block.addView(row, params);
         return row;
     }
@@ -160,7 +176,7 @@ final class Ui {
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        params.bottomMargin = dp(c, 6);
+        params.bottomMargin = dp(c, 7);
         card.addView(scroll, params);
         return row;
     }

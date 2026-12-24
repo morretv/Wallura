@@ -5,7 +5,7 @@
 ; Erwartet die fertige App unter dist\rust\ (Wallura.exe, optional tools\).
 
 #ifndef AppVer
-  #define AppVer "4.2.2"
+  #define AppVer "5.0.0"
 #endif
 
 [Setup]

@@ -29,6 +29,7 @@ public class VideoWallpaperService extends WallpaperService {
     static final String CMD_RESUME = "resume";
     static final String CMD_STOP = "stop";
     static final String CMD_VOLUME = "volume";
+    static final String CMD_TIMER = "timer";
 
     @Override
     public Engine onCreateEngine() {
@@ -56,6 +57,9 @@ public class VideoWallpaperService extends WallpaperService {
         private final Runnable rotate = new Runnable() {
             @Override
             public void run() {
+                if (sleepReached()) {
+                    return;
+                }
                 int minutes = Library.rotateMinutes(ctx);
                 if (minutes <= 0 || stopped) {
                     return;
@@ -80,6 +84,10 @@ public class VideoWallpaperService extends WallpaperService {
         private final Runnable powerCheck = new Runnable() {
             @Override
             public void run() {
+                if (sleepReached()) {
+                    rotateHandler.postDelayed(this, 30_000L);
+                    return;
+                }
                 if (Library.pauseBattery(ctx)) {
                     if (isPowerSave() && player != null) {
                         stop();
@@ -165,6 +173,9 @@ public class VideoWallpaperService extends WallpaperService {
                         break;
                     case CMD_VOLUME:
                         applyVolume();
+                        break;
+                    case CMD_TIMER:
+                        // Nur den Timer prüfen – das laufende Video nicht neu starten.
                         break;
                     default:
                         paused = false;
@@ -267,6 +278,27 @@ public class VideoWallpaperService extends WallpaperService {
             }
         }
 
+        /**
+         * Einschlaf-Timer: Ist die gesetzte Zeit erreicht, wird die Wiedergabe
+         * gestoppt und der Timer zurückgesetzt. -> true, wenn gerade gestoppt wurde.
+         */
+        private boolean sleepReached() {
+            long until = Library.sleepUntil(ctx);
+            if (until <= 0 || System.currentTimeMillis() < until) {
+                return false;
+            }
+            Library.clearSleep(ctx);
+            paused = false;
+            stopped = true;
+            stop();
+            rotateHandler.removeCallbacks(rotate);
+            if (Library.notifyRotate(ctx)) {
+                Toast.makeText(ctx, "Einschlaf-Timer: Wiedergabe gestoppt.",
+                        Toast.LENGTH_SHORT).show();
+            }
+            return true;
+        }
+
         /** Nacht-Wallpaper zwischen 20 und 7 Uhr, sonst das aktive Video. */
         private String pickPath() {
             if (Library.nightActive(ctx)) {
@@ -278,6 +310,9 @@ public class VideoWallpaperService extends WallpaperService {
 
         private void start() {
             if (stopped || paused) {
+                return;
+            }
+            if (sleepReached()) {
                 return;
             }
             if (holder == null || !holder.getSurface().isValid()) {
@@ -357,6 +392,12 @@ public class VideoWallpaperService extends WallpaperService {
             shownFit = null;
             shownSpeed = -1f;
             if (mp != null) {
+                try {
+                    mp.setOnPreparedListener(null);
+                    mp.setOnErrorListener(null);
+                    mp.setOnCompletionListener(null);
+                } catch (Exception ignored) {
+                }
                 try {
                     mp.setSurface(null);
                 } catch (Exception ignored) {
