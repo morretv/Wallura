@@ -100,16 +100,27 @@ jobs:
         if: steps.ver.outputs.tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.ver.outputs.tag }}
         shell: bash
         run: |
-          for try in 1 2 3 4 5; do
-            if gh release upload "${{ steps.ver.outputs.tag }}" ios/Wallura.ipa --clobber; then
-              echo "Wallura.ipa am Release ${{ steps.ver.outputs.tag }}."
-              exit 0
+          # Das Release wird vom Windows-Build erstellt. Warten, bis es veröffentlicht
+          # ist, dann den Upload mehrfach versuchen (wie beim Android-Workflow).
+          for i in $(seq 1 60); do
+            if gh release view "$RELEASE_TAG" --json isDraft > /tmp/release.json 2>/dev/null \
+               && grep -q '"isDraft":false' /tmp/release.json; then
+              for try in 1 2 3 4 5; do
+                if gh release upload "$RELEASE_TAG" ios/Wallura.ipa --clobber; then
+                  echo "Wallura.ipa am Release $RELEASE_TAG."
+                  exit 0
+                fi
+                echo "Upload fehlgeschlagen, neuer Versuch ($try/5) …"
+                sleep 10
+              done
             fi
-            echo "Upload fehlgeschlagen, neuer Versuch ($try/5) …"
+            echo "Warte auf das Release $RELEASE_TAG ($i/60) …"
             sleep 10
           done
+          echo "Release $RELEASE_TAG wurde nicht erstellt – Windows-Build prüfen." >&2
           exit 1
 
       - name: Build-Protokoll bei Fehler sichern
