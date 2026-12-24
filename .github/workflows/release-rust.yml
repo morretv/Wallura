@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version ohne v, z. B. 5.0.0"
+        description: "Version ohne v, z. B. 5.0.1"
         required: true
-        default: "5.0.0"
+        default: "5.0.1"
   push:
     tags: ["v4.*", "v5.*"]
 
@@ -101,6 +101,17 @@ jobs:
           name: "Wallura v${{ env.APPVER }}"
           body: |
             Wallura **v${{ env.APPVER }}** – die Fassung in Rust (Tauri 2) löst die Python-Fassung 2.3.0 ab.
+
+            **Neu in 5.0.1:**
+
+            - **Handy-Oberfläche neu:** flaches, ruhiges Design wie am PC – keine Verläufe,
+              Leuchteffekte oder Glas-Karten mehr; schlankes Dock mit echten Symbolen statt
+              Emoji; kompakte Videozeilen mit Stern und ⋯-Menü (Tippen setzt das Wallpaper,
+              Löschen mit Bestätigung); Sortierung als Auswahlknopf; dunkle Dialoge;
+              Notch-Panel flach
+            - **Noch sparsamer mit Speicher:** mpv mit kleinerem Puffer (16 MiB statt 32 MiB)
+              und höchstens 2 Decode-Threads; PC-Vorschaubild-Cache auf 24 statt 80 begrenzt;
+              Glas-Bitmap-Cache (6 MB) auf dem Handy entfernt
 
             **Neu in 5.0.0:**
 

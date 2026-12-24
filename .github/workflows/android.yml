@@ -9,10 +9,10 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version für manuelle Läufe (z. B. 5.0.0)"
+        description: "Version für manuelle Läufe (z. B. 5.0.1)"
         required: false
       release_tag:
-        description: "Release, an das APK und Quest-APK gehängt werden (z. B. v5.0.0)"
+        description: "Release, an das APK und Quest-APK gehängt werden (z. B. v5.0.1)"
         required: false
 
 permissions:
