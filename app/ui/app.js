@@ -551,7 +551,7 @@ function setViewMode(mode) {
 
 const thumbCache = new Map();
 const thumbPending = new Set();
-const THUMB_CACHE_LIMIT = 80;
+const THUMB_CACHE_LIMIT = 24;
 
 function showThumb(thumb, uri) {
   if (thumb.querySelector("img")) return;

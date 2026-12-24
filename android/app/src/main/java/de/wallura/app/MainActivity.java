@@ -22,6 +22,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -59,12 +60,13 @@ public class MainActivity extends Activity {
     private LinearLayout settings;
     private LinearLayout filterRow;
     private LinearLayout sortRow;
+    private LinearLayout quickRow;
     private TextView activeName;
     private SeekBar volume;
     private TextView volumeLabel;
     private TextView navLibrary;
     private TextView navSettings;
-    private TextView btnPause;
+    private ImageView btnPause;
     private TextView storageDesc;
     private View pageLibrary;
     private View pageSettings;
@@ -91,6 +93,7 @@ public class MainActivity extends Activity {
         list = findViewById(R.id.lib_list);
         filterRow = findViewById(R.id.lib_filter);
         sortRow = findViewById(R.id.lib_sort);
+        quickRow = findViewById(R.id.lib_quick);
         favoritesOnly = Library.favoritesOnly(this);
         settings = findViewById(R.id.settings_container);
         activeName = findViewById(R.id.active_name);
@@ -102,8 +105,7 @@ public class MainActivity extends Activity {
         pageLibrary = findViewById(R.id.page_library);
         pageSettings = findViewById(R.id.page_settings);
 
-        // Notch-Insel und Dock bekommen dasselbe gerenderte Glas wie am Desktop.
-        Glass.apply(findViewById(R.id.dock), Glass.BAR, 26);
+        // Flache Flächen: Dock kommt aus dem Layout (bg_bar), die Notch baut Notch.java.
         notch = new Notch(this, (FrameLayout) findViewById(R.id.notch_layer),
                 findViewById(R.id.notch_scrim), findViewById(R.id.dock_title),
                 findViewById(R.id.dock_cover));
@@ -183,7 +185,7 @@ public class MainActivity extends Activity {
         refresh();
         maybeRandomStart();
         setStatus(Library.videos(this).isEmpty()
-                ? "Noch keine Videos – tippe auf „＋ Datei“." : "Bereit.");
+                ? "Noch keine Videos – tippe auf „Video hinzufügen“." : "");
     }
 
     // ---------------------------------------------------------------- Bibliothek
@@ -208,11 +210,12 @@ public class MainActivity extends Activity {
         list.removeAllViews();
         if (filtered.isEmpty()) {
             String hint = total == 0
-                    ? "Noch keine Videos. Tippe auf „＋ Datei“ und wähle ein Video von deinem Handy."
-                    : favoritesOnly ? "Noch keine Favoriten – tippe in der Liste auf ☆."
+                    ? "Noch keine Videos. Tippe auf „Video hinzufügen“ und wähle ein Video von deinem Handy."
+                    : favoritesOnly ? "Noch keine Favoriten – tippe bei einem Video auf den Stern."
                     : "Kein Treffer für „" + query.trim() + "“.";
-            TextView empty = Ui.text(this, hint, 11, Ui.col(this, R.color.muted), false);
-            empty.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
+            TextView empty = Ui.text(this, hint, 13, Ui.col(this, R.color.muted), false);
+            empty.setLineSpacing(Ui.dp(this, 2), 1.15f);
+            empty.setPadding(Ui.dp(this, 2), Ui.dp(this, 16), Ui.dp(this, 2), Ui.dp(this, 12));
             list.addView(empty);
             return;
         }
@@ -224,6 +227,7 @@ public class MainActivity extends Activity {
             final String path = file.getAbsolutePath();
             final boolean isActive = path.equals(activePath);
             View row = inflater.inflate(R.layout.item_video, list, false);
+            row.setBackgroundResource(isActive ? R.drawable.bg_card_active : R.drawable.bg_card);
 
             ((TextView) row.findViewById(R.id.video_name)).setText(Library.displayName(this, file));
             int plays = Library.plays(this, file);
@@ -231,59 +235,46 @@ public class MainActivity extends Activity {
                     String.format(Locale.GERMANY, "%.1f MB", file.length() / (1024.0 * 1024.0))
                             + (plays > 0 ? "  ·  " + plays + "×" : "")
                             + (isActive ? "  ·  aktiv" : ""));
+            // Tippen auf die Zeile setzt das Wallpaper (auf der Quest: abspielen).
+            row.setOnClickListener(v -> chooseVideo(file));
             row.setOnLongClickListener(v -> {
                 fileMenu(file);
                 return true;
             });
-            row.findViewById(R.id.video_edit).setOnClickListener(v -> rename(file));
             Thumbs.load(this, file, (ImageView) row.findViewById(R.id.video_thumb));
 
             final boolean favorite = favs.contains(file.getName());
-            final TextView star = row.findViewById(R.id.video_fav);
-            star.setText(favorite ? "★" : "☆");
-            star.setTextColor(Ui.col(this, favorite ? R.color.accent : R.color.muted));
+            final ImageView star = row.findViewById(R.id.video_fav);
+            star.setImageResource(favorite ? R.drawable.ic_star_filled : R.drawable.ic_star);
+            star.setColorFilter(Ui.col(this, favorite ? R.color.accent : R.color.muted));
+            star.setContentDescription(favorite ? "Favorit entfernen" : "Als Favorit markieren");
             star.setOnClickListener(v -> {
                 boolean now = Library.toggleFavorite(this, file);
                 refresh();
                 setStatus(now ? "Zu Favoriten hinzugefügt." : "Aus Favoriten entfernt.");
             });
 
-            final TextView pick = row.findViewById(R.id.video_pick);
-            pick.setText(isActive ? "Aktiv" : "Auswählen");
-            pick.setTextColor(Ui.col(this, isActive ? R.color.muted : R.color.on_accent));
-            pick.setBackgroundResource(isActive ? R.drawable.bg_btn_ghost : R.drawable.bg_btn_primary);
-            pick.setOnClickListener(v -> {
-                if (questBuild) {
-                    playVideo(file);
-                    return;
-                }
-                Library.setActive(this, path);
-                paused = false;
-                syncPauseButton();
-                sendCommand(VideoWallpaperService.CMD_RELOAD);
-                refresh();
-                setStatus("Wallpaper: " + file.getName());
-            });
-
-            row.findViewById(R.id.video_delete).setOnClickListener(v -> {
-                if (!file.delete()) {
-                    setStatus("Video ließ sich nicht löschen.", true);
-                    return;
-                }
-                Thumbs.remove(this, file);
-                if (path.equals(Library.active(this))) {
-                    Library.setActive(this, null);
-                }
-                sendCommand(VideoWallpaperService.CMD_RELOAD);
-                refresh();
-                setStatus("Video gelöscht.");
-            });
+            row.findViewById(R.id.video_menu).setOnClickListener(v -> fileMenu(file));
 
             list.addView(row);
         }
     }
 
-    /** Filter-Chips (Alle / Favoriten) und Zufalls-Button über der Liste. */
+    /** Hauptaktion einer Zeile: Wallpaper setzen (auf der Quest: abspielen). */
+    private void chooseVideo(File file) {
+        if (questBuild) {
+            playVideo(file);
+            return;
+        }
+        Library.setActive(this, file.getAbsolutePath());
+        paused = false;
+        syncPauseButton();
+        sendCommand(VideoWallpaperService.CMD_RELOAD);
+        refresh();
+        setStatus("Wallpaper: " + Library.displayName(this, file));
+    }
+
+    /** Filter (Alle/Favoriten) und Schnellzugriffe über der Liste. */
     private void buildFilters() {
         filterRow.removeAllViews();
 
@@ -296,7 +287,7 @@ public class MainActivity extends Activity {
         });
         filterRow.addView(all);
 
-        TextView favs = Ui.pill(this, "★ Favoriten", favoritesOnly ? Ui.CHIP_ON : Ui.CHIP_OFF);
+        TextView favs = Ui.pill(this, "Favoriten", favoritesOnly ? Ui.CHIP_ON : Ui.CHIP_OFF);
         favs.setOnClickListener(v -> {
             favoritesOnly = true;
             Library.setFavoritesOnly(this, true);
@@ -305,22 +296,20 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams favParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        favParams.leftMargin = Ui.dp(this, 5);
+        favParams.leftMargin = Ui.dp(this, 4);
         filterRow.addView(favs, favParams);
 
-        TextView randomFav = Ui.pill(this, "★🎲", Ui.SECONDARY);
+        quickRow.removeAllViews();
+        TextView shuffle = Ui.pill(this, "Zufällig", Ui.CHIP_OFF);
+        shuffle.setOnClickListener(v -> randomWallpaper());
+        quickRow.addView(shuffle);
+
+        TextView randomFav = Ui.pill(this, "★ Zufällig", Ui.CHIP_OFF);
         randomFav.setOnClickListener(v -> randomFavorite());
         LinearLayout.LayoutParams randomFavParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        randomFavParams.leftMargin = Ui.dp(this, 10);
-        filterRow.addView(randomFav, randomFavParams);
-
-        TextView shuffle = Ui.pill(this, "🎲 Zufällig", Ui.SECONDARY);
-        shuffle.setOnClickListener(v -> randomWallpaper());
-        LinearLayout.LayoutParams shuffleParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        shuffleParams.leftMargin = Ui.dp(this, 6);
-        filterRow.addView(shuffle, shuffleParams);
+        randomFavParams.leftMargin = Ui.dp(this, 6);
+        quickRow.addView(randomFav, randomFavParams);
 
         // Schnellzugriff: Playlist nur aus Favoriten (wie in den Einstellungen).
         final boolean favPlaylist = Library.favPlaylist(this);
@@ -337,31 +326,37 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams playlistParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         playlistParams.leftMargin = Ui.dp(this, 6);
-        filterRow.addView(playlist, playlistParams);
+        quickRow.addView(playlist, playlistParams);
     }
 
-    /** Sortier-Chips über der Liste (Neu / A–Z / Meistgesehen / Favoriten zuerst). */
+    /** Sortierung als eine Auswahl: Antippen öffnet die Liste der Modi. */
     private void buildSort() {
         sortRow.removeAllViews();
-        String[][] modes = {{"Neu", Library.SORT_NEW}, {"A–Z", Library.SORT_AZ},
-                {"Meistgesehen", Library.SORT_PLAYS}, {"★ zuerst", Library.SORT_FAV},
-                {"Zuletzt", Library.SORT_RECENT}};
+        final String[] labels = {"Neu", "A–Z", "Meistgesehen", "Favoriten zuerst", "Zuletzt"};
+        final String[] values = {Library.SORT_NEW, Library.SORT_AZ, Library.SORT_PLAYS,
+                Library.SORT_FAV, Library.SORT_RECENT};
         String current = Library.sortMode(this);
-        for (int i = 0; i < modes.length; i++) {
-            final String value = modes[i][1];
-            TextView chip = Ui.pill(this, modes[i][0], value.equals(current) ? Ui.CHIP_ON : Ui.CHIP_OFF);
-            chip.setOnClickListener(v -> {
-                Library.setSortMode(this, value);
-                buildSort();
-                refresh();
-            });
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            if (i > 0) {
-                params.leftMargin = Ui.dp(this, 6);
+        String currentLabel = labels[0];
+        final int[] selected = {0};
+        for (int i = 0; i < values.length; i++) {
+            if (values[i].equals(current)) {
+                currentLabel = labels[i];
+                selected[0] = i;
             }
-            sortRow.addView(chip, params);
         }
+        final TextView chip = Ui.pill(this, currentLabel + " ▾", Ui.CHIP_OFF);
+        chip.setContentDescription("Sortierung: " + currentLabel);
+        chip.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Sortierung")
+                .setSingleChoiceItems(labels, selected[0], (dialog, which) -> {
+                    selected[0] = which;
+                    Library.setSortMode(this, values[which]);
+                    dialog.dismiss();
+                    buildSort();
+                    refresh();
+                })
+                .show());
+        sortRow.addView(chip);
     }
 
     /** Quest: Video im eigenen 2D-Fenster abspielen (Horizon OS hat kein Live-Wallpaper). */
@@ -682,19 +677,13 @@ public class MainActivity extends Activity {
     private void buildSettings() {
         settings.removeAllViews();
 
-        TextView kicker = Ui.text(this, "ALLES IM GRIFF", 9, Ui.col(this, R.color.accent), true);
-        kicker.setLetterSpacing(0.16f);
-        settings.addView(kicker);
-        TextView head = Ui.text(this, "Einstellungen", 28, Ui.col(this, R.color.text), true);
-        LinearLayout.LayoutParams headParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        headParams.topMargin = Ui.dp(this, 2);
-        settings.addView(head, headParams);
-        TextView sub = Ui.text(this, "Wiedergabe, Design, Akku und Bibliothek – ohne Umwege.",
-                11.5f, Ui.col(this, R.color.muted), false);
+        TextView head = Ui.text(this, "Einstellungen", 24, Ui.col(this, R.color.text), true);
+        settings.addView(head);
+        TextView sub = Ui.text(this, "Wiedergabe, Design, Akku und Bibliothek.",
+                12, Ui.col(this, R.color.muted), false);
         LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        subParams.topMargin = Ui.dp(this, 3);
+        subParams.topMargin = Ui.dp(this, 2);
         settings.addView(sub, subParams);
 
         buildIconSection();
@@ -1039,16 +1028,41 @@ public class MainActivity extends Activity {
     private void fileMenu(final File file) {
         new AlertDialog.Builder(this)
                 .setTitle(Library.displayName(this, file))
-                .setItems(new String[]{"Umbenennen", "Favorit umschalten"}, (dialog, which) -> {
+                .setItems(new String[]{"Umbenennen", "Favorit umschalten", "Löschen"}, (dialog, which) -> {
                     if (which == 0) {
                         rename(file);
-                    } else {
+                    } else if (which == 1) {
                         boolean now = Library.toggleFavorite(this, file);
                         refresh();
                         setStatus(now ? "Zu Favoriten hinzugefügt." : "Aus Favoriten entfernt.");
+                    } else {
+                        confirmDelete(file);
                     }
                 })
                 .show();
+    }
+
+    private void confirmDelete(final File file) {
+        new AlertDialog.Builder(this)
+                .setTitle("Video löschen?")
+                .setMessage(Library.displayName(this, file) + " wird von diesem Gerät entfernt.")
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Löschen", (dialog, which) -> deleteVideo(file))
+                .show();
+    }
+
+    private void deleteVideo(File file) {
+        if (!file.delete()) {
+            setStatus("Video ließ sich nicht löschen.", true);
+            return;
+        }
+        Thumbs.remove(this, file);
+        if (file.getAbsolutePath().equals(Library.active(this))) {
+            Library.setActive(this, null);
+        }
+        sendCommand(VideoWallpaperService.CMD_RELOAD);
+        refresh();
+        setStatus("Video gelöscht.");
     }
 
     /** Eigener Titel für ein Video (wird in Suche und Liste verwendet). */
@@ -1264,7 +1278,7 @@ public class MainActivity extends Activity {
     }
 
     private void syncPauseButton() {
-        btnPause.setText(paused ? "▶" : "⏸");
+        btnPause.setImageResource(paused ? R.drawable.ic_play : R.drawable.ic_pause);
         btnPause.setContentDescription(paused ? "Fortsetzen" : "Pause");
     }
 
@@ -1321,8 +1335,8 @@ public class MainActivity extends Activity {
         pageSettings.setVisibility(library ? View.GONE : View.VISIBLE);
         navLibrary.setBackgroundResource(library ? R.drawable.bg_nav_on : R.drawable.bg_nav_off);
         navSettings.setBackgroundResource(library ? R.drawable.bg_nav_off : R.drawable.bg_nav_on);
-        navLibrary.setTextColor(Ui.col(this, library ? R.color.text : R.color.muted));
-        navSettings.setTextColor(Ui.col(this, library ? R.color.muted : R.color.text));
+        navLibrary.setTextColor(Ui.col(this, library ? R.color.accent : R.color.muted));
+        navSettings.setTextColor(Ui.col(this, library ? R.color.muted : R.color.accent));
     }
 
     private void sendCommand(String cmd) {
@@ -1336,8 +1350,15 @@ public class MainActivity extends Activity {
     }
 
     private void setStatus(String text, boolean error) {
-        status.setText(text);
-        status.setTextColor(Ui.col(this, error ? R.color.status_err : R.color.status_ok));
+        if (status != null) {
+            status.setText(text);
+            status.setTextColor(Ui.col(this, error ? R.color.status_err : R.color.status_ok));
+        }
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+        // Kurzer Hinweis statt dauerhafter Statuszeile im Dock.
+        Toast.makeText(this, text, error ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT).show();
     }
 
     String versionName() {

@@ -83,7 +83,7 @@
   }
 
   const store = {
-    version: "5.0.0",
+    version: "5.0.1",
     config: defaultConfig(),
     monitors: [
       { index: 0, x: 0, y: 0, width: 2560, height: 1440, primary: true },

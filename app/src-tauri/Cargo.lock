@@ -4237,7 +4237,7 @@ dependencies = [
 
 [[package]]
 name = "wallura"
-version = "4.2.2"
+version = "5.0.1"
 dependencies = [
  "chrono",
  "image",

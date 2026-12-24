@@ -454,8 +454,7 @@ final class Notch {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         columnParams.leftMargin = Ui.dp(act, 14);
 
-        TextView label = text("JETZT LÄUFT", 8.5f, Glass.DIM, true);
-        label.setLetterSpacing(0.14f);
+        TextView label = text("Läuft gerade", 10, Glass.MUTED, false);
         column.addView(label);
 
         musicTitle = text("", 17, Glass.TEXT, true);
@@ -502,9 +501,9 @@ final class Notch {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         controlParams.topMargin = Ui.dp(act, 16);
 
-        pauseGlyph = text(act.isPaused() ? "▶" : "⏸", 19, 0xFF06202E, true);
+        pauseGlyph = text(act.isPaused() ? "Weiter" : "Pause", 12.5f, 0xFF041E2A, true);
         pauseGlyph.setGravity(Gravity.CENTER);
-        pauseGlyph.setBackground(act.getDrawable(R.drawable.bg_circle_accent));
+        pauseGlyph.setBackground(act.getDrawable(R.drawable.bg_btn_primary));
         pauseGlyph.setClickable(true);
         pauseGlyph.setFocusable(true);
         pauseGlyph.setContentDescription("Pause");
@@ -512,25 +511,25 @@ final class Notch {
             act.notchTogglePause();
             updateMusic();
         });
-        controls.addView(pauseGlyph, new LinearLayout.LayoutParams(Ui.dp(act, 56), Ui.dp(act, 56)));
+        controls.addView(pauseGlyph, new LinearLayout.LayoutParams(Ui.dp(act, 68), Ui.dp(act, 46)));
 
-        TextView next = text("⏭  Nächstes", 12, Glass.TEXT, false);
+        TextView next = text("Nächstes", 12.5f, Glass.TEXT, false);
         next.setGravity(Gravity.CENTER);
         next.setBackground(act.getDrawable(R.drawable.bg_btn_secondary));
         next.setClickable(true);
         LinearLayout.LayoutParams nextParams = new LinearLayout.LayoutParams(
-                0, Ui.dp(act, 48), 1f);
+                0, Ui.dp(act, 46), 1f);
         nextParams.leftMargin = Ui.dp(act, 8);
         next.setOnClickListener(v -> act.notchNext());
         controls.addView(next, nextParams);
 
-        TextView stop = text("⏹", 15, Glass.MUTED, false);
+        TextView stop = text("Stopp", 12.5f, Glass.TEXT_SOFT, false);
         stop.setGravity(Gravity.CENTER);
         stop.setBackground(act.getDrawable(R.drawable.bg_btn_ghost));
         stop.setClickable(true);
         stop.setContentDescription("Stoppen");
         LinearLayout.LayoutParams stopParams = new LinearLayout.LayoutParams(
-                Ui.dp(act, 48), Ui.dp(act, 48));
+                Ui.dp(act, 56), Ui.dp(act, 46));
         stopParams.leftMargin = Ui.dp(act, 8);
         stop.setOnClickListener(v -> act.notchStop());
         controls.addView(stop, stopParams);
@@ -558,7 +557,7 @@ final class Notch {
             musicSub.setText("Füge ein Video hinzu – es läuft dann als Live-Wallpaper.");
             coverPath = null;
             if (pauseGlyph != null) {
-                pauseGlyph.setText("▶");
+                pauseGlyph.setText("Pause");
             }
             return;
         }
@@ -567,7 +566,7 @@ final class Notch {
         String state = act.isPaused() ? "pausiert" : "läuft";
         musicSub.setText("Live-Wallpaper · " + size + " · " + state);
         if (pauseGlyph != null) {
-            pauseGlyph.setText(act.isPaused() ? "▶" : "⏸");
+            pauseGlyph.setText(act.isPaused() ? "Weiter" : "Pause");
             pauseGlyph.setContentDescription(act.isPaused() ? "Fortsetzen" : "Pause");
         }
         if (musicCover != null) {
@@ -754,16 +753,16 @@ final class Notch {
 
     private void buildLinks(LinearLayout root) {
         String[][] items = {
-                {"📶", "WLAN", Settings.ACTION_WIFI_SETTINGS},
-                {"🔊", "Töne", Settings.ACTION_SOUND_SETTINGS},
-                {"🔵", "Bluetooth", Settings.ACTION_BLUETOOTH_SETTINGS},
-                {"🖥", "Display", Settings.ACTION_DISPLAY_SETTINGS},
-                {"🔋", "Akku", Intent.ACTION_POWER_USAGE_SUMMARY},
-                {"📁", "Speicher", Settings.ACTION_INTERNAL_STORAGE_SETTINGS},
-                {"📱", "Apps", Settings.ACTION_APPLICATION_SETTINGS},
-                {"🧩", "Wallpaper", null},
-                {"＋", "Datei", null},
-                {"ⓘ", "Über Wallura", null},
+                {"WLAN", Settings.ACTION_WIFI_SETTINGS},
+                {"Töne", Settings.ACTION_SOUND_SETTINGS},
+                {"Bluetooth", Settings.ACTION_BLUETOOTH_SETTINGS},
+                {"Display", Settings.ACTION_DISPLAY_SETTINGS},
+                {"Akku", Intent.ACTION_POWER_USAGE_SUMMARY},
+                {"Speicher", Settings.ACTION_INTERNAL_STORAGE_SETTINGS},
+                {"Apps", Settings.ACTION_APPLICATION_SETTINGS},
+                {"Wallpaper", null},
+                {"Datei", null},
+                {"Über Wallura", null},
         };
         LinearLayout row = null;
         for (int i = 0; i < items.length; i++) {
@@ -776,10 +775,9 @@ final class Notch {
                 }
                 root.addView(row, params);
             }
-            String glyph = items[i][0];
-            String label = items[i][1];
-            String action = items[i][2];
-            TextView item = text(glyph + "   " + label, 11.5f, Glass.TEXT, false);
+            String label = items[i][0];
+            String action = items[i][1];
+            TextView item = text(label, 12f, Glass.TEXT, false);
             item.setGravity(Gravity.CENTER_VERTICAL);
             item.setSingleLine(true);
             item.setEllipsize(android.text.TextUtils.TruncateAt.END);

@@ -23,84 +23,68 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingLeft="18dp"
-            android:paddingTop="70dp"
-            android:paddingRight="18dp"
-            android:paddingBottom="136dp">
+            android:paddingLeft="16dp"
+            android:paddingTop="66dp"
+            android:paddingRight="16dp"
+            android:paddingBottom="150dp">
 
-            <LinearLayout
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Bibliothek"
+                android:textColor="@color/text"
+                android:textSize="24sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/lib_count"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:letterSpacing="0.16"
-                    android:text="DEIN MEDIENRAUM"
-                    android:textColor="@color/accent"
-                    android:textSize="9sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="Bibliothek"
-                    android:textColor="@color/text"
-                    android:textSize="28sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/lib_count"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:textColor="@color/muted"
-                    android:textSize="11.5sp" />
-            </LinearLayout>
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/muted"
+                android:textSize="12sp" />
 
             <EditText
                 android:id="@+id/lib_search"
                 android:layout_width="match_parent"
-                android:layout_height="50dp"
+                android:layout_height="46dp"
                 android:layout_marginTop="14dp"
                 android:background="@drawable/bg_input"
-                android:hint="Videos durchsuchen …"
+                android:hint="Videos suchen"
                 android:importantForAutofill="no"
                 android:inputType="text"
                 android:maxLines="1"
-                android:paddingLeft="16dp"
-                android:paddingRight="16dp"
+                android:paddingLeft="14dp"
+                android:paddingRight="14dp"
                 android:singleLine="true"
                 android:textColor="@color/text"
                 android:textColorHint="@color/muted"
-                android:textSize="14.5sp" />
+                android:textSize="14sp" />
 
             <TextView
                 android:id="@+id/btn_add"
                 style="@style/PillPrimary"
                 android:layout_width="match_parent"
-                android:layout_height="52dp"
+                android:layout_height="46dp"
                 android:layout_marginTop="10dp"
-                android:text="＋  Video hinzufügen"
-                android:textSize="15sp" />
+                android:text="Video hinzufügen"
+                android:textSize="14sp" />
 
             <!-- Aktives Wallpaper -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="10dp"
                 android:background="@drawable/bg_card"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:padding="14dp">
+                android:padding="12dp">
 
                 <View
                     android:layout_width="3dp"
-                    android:layout_height="40dp"
+                    android:layout_height="34dp"
                     android:layout_marginRight="12dp"
                     android:background="@drawable/bg_accent_bar" />
 
@@ -113,21 +97,19 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:letterSpacing="0.14"
-                        android:text="LIVE-WALLPAPER"
-                        android:textColor="@color/accent"
-                        android:textSize="9sp"
-                        android:textStyle="bold" />
+                        android:text="Live-Wallpaper"
+                        android:textColor="@color/muted"
+                        android:textSize="11sp" />
 
                     <TextView
                         android:id="@+id/active_name"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp"
+                        android:layout_marginTop="2dp"
                         android:ellipsize="middle"
                         android:maxLines="1"
                         android:textColor="@color/text"
-                        android:textSize="15sp"
+                        android:textSize="14.5sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -135,19 +117,22 @@
                     android:id="@+id/btn_set"
                     style="@style/PillSecondary"
                     android:layout_width="wrap_content"
-                    android:layout_height="44dp"
+                    android:layout_height="38dp"
                     android:layout_marginLeft="10dp"
+                    android:minHeight="0dp"
+                    android:paddingTop="0dp"
+                    android:paddingBottom="0dp"
                     android:text="Setzen"
-                    android:textSize="13sp" />
+                    android:textSize="12.5sp" />
             </LinearLayout>
 
-            <HorizontalScrollView
+            <!-- Filter, Sortierung und Schnellzugriffe -->
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:fillViewport="false"
-                android:overScrollMode="never"
-                android:scrollbars="none">
+                android:layout_marginTop="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
                 <LinearLayout
                     android:id="@+id/lib_filter"
@@ -155,15 +140,11 @@
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
                     android:orientation="horizontal" />
-            </HorizontalScrollView>
 
-            <HorizontalScrollView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:fillViewport="false"
-                android:overScrollMode="never"
-                android:scrollbars="none">
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
 
                 <LinearLayout
                     android:id="@+id/lib_sort"
@@ -171,15 +152,23 @@
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
                     android:orientation="horizontal" />
-            </HorizontalScrollView>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/lib_quick"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
 
             <LinearLayout
                 android:id="@+id/lib_list"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
+                android:layout_marginTop="12dp"
                 android:orientation="vertical"
-                android:paddingBottom="10dp" />
+                android:paddingBottom="8dp" />
         </LinearLayout>
         </ScrollView>
 
@@ -197,10 +186,10 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:paddingLeft="18dp"
-                android:paddingTop="70dp"
-                android:paddingRight="18dp"
-                android:paddingBottom="136dp" />
+                android:paddingLeft="16dp"
+                android:paddingTop="66dp"
+                android:paddingRight="16dp"
+                android:paddingBottom="150dp" />
         </ScrollView>
     </FrameLayout>
 
@@ -209,7 +198,7 @@
         android:id="@+id/notch_scrim"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#73000000"
+        android:background="#99000000"
         android:clickable="true"
         android:focusable="false"
         android:visibility="gone" />
@@ -229,38 +218,26 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:layout_marginLeft="12dp"
-        android:layout_marginRight="12dp"
-        android:layout_marginBottom="12dp"
+        android:layout_marginLeft="10dp"
+        android:layout_marginRight="10dp"
+        android:layout_marginBottom="10dp"
         android:background="@drawable/bg_bar"
         android:orientation="vertical"
-        android:paddingLeft="14dp"
-        android:paddingTop="11dp"
-        android:paddingRight="14dp"
-        android:paddingBottom="11dp">
-
-        <TextView
-            android:id="@+id/status"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:letterSpacing="0.01"
-            android:maxLines="2"
-            android:text="Bereit."
-            android:textColor="@color/status_ok"
-            android:textSize="10sp" />
+        android:paddingLeft="12dp"
+        android:paddingTop="10dp"
+        android:paddingRight="12dp"
+        android:paddingBottom="10dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="9dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <ImageView
                 android:id="@+id/dock_cover"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
                 android:background="@drawable/bg_thumb"
                 android:clipToOutline="true"
                 android:contentDescription="Aktuelles Wallpaper"
@@ -269,7 +246,7 @@
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginLeft="11dp"
+                android:layout_marginLeft="10dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
@@ -292,31 +269,34 @@
                     android:maxLines="1"
                     android:text="Live-Wallpaper"
                     android:textColor="@color/muted"
-                    android:textSize="9.5sp" />
+                    android:textSize="11sp" />
             </LinearLayout>
 
-            <TextView
+            <ImageView
                 android:id="@+id/btn_pause"
                 style="@style/DockButton"
-                android:text="⏸" />
+                android:contentDescription="Pause"
+                android:src="@drawable/ic_pause" />
 
-            <TextView
+            <ImageView
                 android:id="@+id/btn_next"
                 style="@style/DockButton"
                 android:layout_marginLeft="6dp"
-                android:text="⏭" />
+                android:contentDescription="Nächstes"
+                android:src="@drawable/ic_next" />
 
-            <TextView
+            <ImageView
                 android:id="@+id/btn_stop"
                 style="@style/DockButton"
                 android:layout_marginLeft="6dp"
-                android:text="⏹" />
+                android:contentDescription="Stopp"
+                android:src="@drawable/ic_stop" />
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="9dp"
+            android:layout_marginTop="10dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -335,7 +315,7 @@
                 android:id="@+id/volume"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginLeft="10dp"
+                android:layout_marginLeft="8dp"
                 android:layout_weight="0.9"
                 android:max="100"
                 android:paddingLeft="0dp"
@@ -353,5 +333,12 @@
                 android:textColor="@color/muted"
                 android:textSize="10sp" />
         </LinearLayout>
+
+        <!-- Unsichtbar: Meldungen laufen jetzt als kurzer Hinweis (Toast). -->
+        <TextView
+            android:id="@+id/status"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>

@@ -1,28 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Tiefe dunkle Palette mit Cyan-Akzent (wie am Desktop). -->
-    <color name="bg">#06090F</color>
-    <color name="bg_deep">#04060A</color>
-    <color name="surface">#0E141F</color>
-    <color name="surface2">#151D2C</color>
-    <color name="surface3">#1D2739</color>
-    <color name="border">#27344A</color>
-    <color name="border_soft">#1C2637</color>
-    <color name="border_light">#4A93BE</color>
+    <!-- Ruhige, flache Palette wie am PC: dunkle Flächen, klare Rahmen, ein Akzent. -->
+    <color name="bg">#08090D</color>
+    <color name="bg_deep">#050609</color>
+    <color name="surface">#111319</color>
+    <color name="surface2">#191C24</color>
+    <color name="surface3">#20242E</color>
+    <color name="border">#262B36</color>
+    <color name="border_soft">#1E222C</color>
+    <color name="border_light">#343B49</color>
     <color name="accent">#5CC8FF</color>
-    <color name="accent_soft">#3478A0</color>
-    <color name="accent_dim">#12344A</color>
-    <color name="accent_hover">#8EE0FF</color>
-    <color name="violet">#9674FF</color>
+    <color name="accent_soft">#2D7D9D</color>
+    <color name="accent_dim">#15303F</color>
+    <color name="accent_hover">#8ADCFF</color>
+    <color name="violet">#5CC8FF</color>
     <color name="mint">#7EF0C0</color>
-    <color name="text">#F4F7FC</color>
-    <color name="text_soft">#D5DDEA</color>
-    <color name="muted">#93A0B5</color>
-    <color name="dim">#68758A</color>
+    <color name="text">#F3F5F9</color>
+    <color name="text_soft">#D5DBE5</color>
+    <color name="muted">#8D96A8</color>
+    <color name="dim">#667083</color>
     <color name="on_accent">#041E2A</color>
-    <color name="status_ok">#C9D3E2</color>
-    <color name="status_err">#FF7A85</color>
-    <color name="danger_text">#FF9296</color>
+    <color name="status_ok">#C9D1DD</color>
+    <color name="status_err">#FF8489</color>
+    <color name="danger_text">#FF8F94</color>
     <color name="danger_border">#5A2A2E</color>
-    <color name="thumb_bg">#0B0E14</color>
+    <color name="thumb_bg">#14161C</color>
 </resources>

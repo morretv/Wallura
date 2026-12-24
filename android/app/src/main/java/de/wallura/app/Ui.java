@@ -53,7 +53,7 @@ final class Ui {
                 background = R.drawable.bg_btn_danger;
                 break;
             case GHOST:
-                colorRes = R.color.muted;
+                colorRes = R.color.text_soft;
                 background = R.drawable.bg_btn_ghost;
                 break;
             case CHIP_ON:
@@ -74,38 +74,25 @@ final class Ui {
                 kind == PRIMARY || kind == CHIP_ON);
         t.setGravity(Gravity.CENTER);
         t.setBackgroundResource(background);
-        t.setPadding(dp(c, chip ? 15 : 18), dp(c, chip ? 9 : 11),
-                dp(c, chip ? 15 : 18), dp(c, chip ? 9 : 11));
-        t.setMinHeight(dp(c, chip ? 38 : 46));
+        t.setPadding(dp(c, chip ? 12 : 16), dp(c, chip ? 6 : 9),
+                dp(c, chip ? 12 : 16), dp(c, chip ? 6 : 9));
+        t.setMinHeight(dp(c, chip ? 32 : 42));
         t.setMinWidth(0);
         t.setClickable(true);
         t.setFocusable(true);
         return t;
     }
 
-    /** Abschnitt: kleine Akzentlinie, Überschrift und Karte, die die Zeilen aufnimmt. */
+    /** Abschnitt: schlichte Überschrift und Karte, die die Zeilen aufnimmt. */
     static LinearLayout section(Context c, LinearLayout parent, String title) {
-        LinearLayout head = new LinearLayout(c);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-
-        View rail = new View(c);
-        rail.setBackgroundResource(R.drawable.bg_accent_bar);
-        LinearLayout.LayoutParams railParams = new LinearLayout.LayoutParams(
-                dp(c, 3), dp(c, 14));
-        railParams.rightMargin = dp(c, 8);
-        head.addView(rail, railParams);
-
-        TextView headline = text(c, title, 13.5f, col(c, R.color.text), true);
+        TextView headline = text(c, title, 12.5f, col(c, R.color.text_soft), true);
         headline.setLetterSpacing(0.02f);
-        head.addView(headline);
-
         LinearLayout.LayoutParams headlineParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        headlineParams.topMargin = dp(c, 22);
-        headlineParams.bottomMargin = dp(c, 9);
+        headlineParams.topMargin = dp(c, 20);
+        headlineParams.bottomMargin = dp(c, 8);
         headlineParams.leftMargin = dp(c, 2);
-        parent.addView(head, headlineParams);
+        parent.addView(headline, headlineParams);
 
         LinearLayout card = new LinearLayout(c);
         card.setOrientation(LinearLayout.VERTICAL);

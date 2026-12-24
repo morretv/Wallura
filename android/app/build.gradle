@@ -10,8 +10,8 @@ android {
         applicationId 'de.wallura.app'
         minSdk 24
         targetSdk 34
-        versionCode 50000
-        versionName '5.0.0'
+        versionCode 50001
+        versionName '5.0.1'
     }
 
     // Fester Signaturschlüssel im Projekt: jede APK hat dieselbe Signatur.

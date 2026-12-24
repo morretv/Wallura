@@ -1,45 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Tiefer Nachtverlauf mit drei weichen Lichtern (Cyan, Violett, Kühle Mitte). -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item>
-        <shape android:shape="rectangle">
-            <gradient
-                android:angle="270"
-                android:endColor="#04060A"
-                android:startColor="#0C1524" />
-        </shape>
-    </item>
-    <item>
-        <shape android:shape="rectangle">
-            <gradient
-                android:type="radial"
-                android:centerX="0.08"
-                android:centerY="0.0"
-                android:gradientRadius="560dp"
-                android:startColor="#525CC8FF"
-                android:endColor="#005CC8FF" />
-        </shape>
-    </item>
-    <item>
-        <shape android:shape="rectangle">
-            <gradient
-                android:type="radial"
-                android:centerX="0.96"
-                android:centerY="1.0"
-                android:gradientRadius="520dp"
-                android:startColor="#409674FF"
-                android:endColor="#009674FF" />
-        </shape>
-    </item>
-    <item>
-        <shape android:shape="rectangle">
-            <gradient
-                android:type="radial"
-                android:centerX="0.5"
-                android:centerY="0.46"
-                android:gradientRadius="440dp"
-                android:startColor="#263C6E96"
-                android:endColor="#003C6E96" />
-        </shape>
-    </item>
-</layer-list>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/bg" />
+</shape>
